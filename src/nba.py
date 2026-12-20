@@ -1,5 +1,6 @@
 import discord
 import json
+import logging
 import calendar
 import nba_api
 from discord.ext import commands
@@ -12,6 +13,8 @@ from nba_api.stats.endpoints import leaguestandings
 from nba_api.stats.endpoints import playerprofilev2
 from nba_api.stats.endpoints import teamdetails
 from nba_api.stats.library.parameters import SeasonYear
+
+log = logging.getLogger(__name__)
 
 class NBA(commands.Cog):
   def __init__(self, client):
@@ -563,7 +566,8 @@ class NBA(commands.Cog):
     try:
       embed = self.nba_standings(data_header, output_header)
       await ctx.send(embed=embed)
-    except:
+    except Exception:
+      log.exception("standings failed for %s", data_header)
       await ctx.send("**No standings to display at the moment.**")
 
   @commands.command(aliases=["western", "westernconference", "westconference"])
@@ -769,7 +773,8 @@ class NBA(commands.Cog):
         await ctx.send(embed=embed)
       else:
         await ctx.send("**No games to display at the moment.**")
-    except:
+    except Exception:
+      log.exception("$games failed")
       await ctx.send("**No games to display at the moment.**")
     
 async def setup(client):

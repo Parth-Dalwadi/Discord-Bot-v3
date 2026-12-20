@@ -1,4 +1,5 @@
 import discord
+import logging
 import os
 import random
 import subprocess
@@ -6,6 +7,8 @@ import sys
 import nacl
 from discord.ext import commands
 import yt_dlp as youtube_dl
+
+log = logging.getLogger(__name__)
 
 
 class YTDLPOpusAudio(discord.FFmpegOpusAudio):
@@ -169,7 +172,8 @@ class Music(commands.Cog):
                             source = self.ytdlp_source(title_url)
                             vc.play(source, after=lambda e: self.play_next(ctx))
                             await ctx.invoke(self.client.get_command("current"))
-                    except:
+                    except Exception:
+                        log.exception("$play failed for %r", url)
                         await ctx.send("**Either link is not valid, or video was not located.**")
                 else:
                     await ctx.send("**Can't play a video if you're not in the same channel.**")
