@@ -17,8 +17,8 @@ def get_prefix(client, message):
     return db["guild_symbols"][id]
 
 logging.basicConfig(level=logging.INFO)
-logging.getLogger("discord.voice_state").setLevel(logging.DEBUG)
-logging.getLogger("discord.player").setLevel(logging.DEBUG)
+# logging.getLogger("discord.voice_state").setLevel(logging.DEBUG)
+# logging.getLogger("discord.player").setLevel(logging.DEBUG)
 
 client = commands.Bot(command_prefix=get_prefix, help_command=None, intents=discord.Intents().all())
 cogs = [music, nba, misc]

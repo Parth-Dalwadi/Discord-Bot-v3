@@ -126,13 +126,14 @@ class Music(commands.Cog):
                     try:
                         vc = ctx.voice_client
                         with youtube_dl.YoutubeDL(self.YDL_OPTIONS) as ydl:
+                            # print("Searching YouTube for:", f"ytsearch:{url}")
                             if len(url) == 1 and ("/" in url[0] or "." in url[0]):
                                 info = ydl.extract_info(url[0], download=False)
                             elif len(url) == 1:
                                 # A single word with no "/" or "." is a search term, not a link.
                                 info = ydl.extract_info(f"ytsearch:{url[0]}", download=False)['entries'][0]
                             else:
-                                info = ydl.extract_info(f"ytsearch:{url}", download=False)['entries'][0]
+                                info = ydl.extract_info("ytsearch:" + " ".join(url), download=False)['entries'][0]
 
                             url2 = info["url"]
                             title_url = str(info.get('webpage_url', None))
