@@ -248,8 +248,8 @@ class Music(commands.Cog):
                         if ctx.voice_client.is_paused():
                             await ctx.send("**Song is already paused.**")
                         else:
+                            ctx.voice_client.pause()
                             await ctx.send("**CP3 has stopped playing.**")
-                            await ctx.voice_client.pause()
                     else:
                         await ctx.send("**Can't pause the song if you're not in the same voice channel.**")
                 else:
@@ -269,8 +269,8 @@ class Music(commands.Cog):
                 if is_admin == True or ctx.author.voice is not None:
                     if is_admin == True or ctx.voice_client.channel == ctx.author.voice.channel:
                         if ctx.voice_client.is_paused():
+                            ctx.voice_client.resume()
                             await ctx.send("**CP3 has resumed playing.**")
-                            await ctx.voice_client.resume()
                         else:
                             await ctx.send("**Song is already being played.**")
                     else:
