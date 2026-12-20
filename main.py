@@ -163,6 +163,8 @@ async def help(ctx):
 async def on_message(message):
   if message.author == client.user:
     return
+  if message.guild is None:  # ignore DMs, the bot is built for servers
+    return
 
   await client.process_commands(message)
 
