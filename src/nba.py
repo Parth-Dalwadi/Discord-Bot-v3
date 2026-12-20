@@ -289,25 +289,32 @@ class NBA(commands.Cog):
       
       def stats_loop(season_totals, type):
         seasons = []
+        stats = []
+        headers = []
         for s in player_stats:
           if s["name"] == season_totals:
             seasons = s["rowSet"]
           if s["name"] == type:
-            if type.startswith("Season"):
-              stats = s["rowSet"][-1]
-            else:
-              stats = s["rowSet"][0]
+            if s["rowSet"]:  # empty when the player has no games of this kind
+              if type.startswith("Season"):
+                stats = s["rowSet"][-1]
+              else:
+                stats = s["rowSet"][0]
             headers = s["headers"]
             break
         return seasons, stats, headers
     
       if type == "regular":
         player_seasons, stats, headers = stats_loop("SeasonTotalsRegularSeason", "CareerTotalsRegularSeason")
+        if stats == []:
+          return "**" + player_name + " has not played in an NBA regular season.**"
         first_season = int(player_seasons[0][1].split("-", 1)[0])
         embed_header = "Career Stats:"
         embed_color = 0xC0C0C0
       elif type == "post":
         player_seasons, stats, headers = stats_loop("SeasonTotalsPostSeason", "CareerTotalsPostSeason")
+        if stats == []:
+          return "**" + player_name + " has not played in the playoffs.**"
         first_season = int(player_seasons[0][1].split("-", 1)[0])
         embed_header = "Career Playoff Stats:"
         embed_color = 0xFFD700
@@ -323,7 +330,9 @@ class NBA(commands.Cog):
             player_seasons, stats, headers = stats_loop("SeasonTotalsPostSeason", "SeasonTotalsPostSeason")
             embed_header = year + " Playoff Stats:"
             embed_color = 0x528AAE
-  
+
+            if stats == []:
+              return "**" + player_name + " has never played in the playoffs.**"
             if stats[1] != year:
               return "**Either the " + year + " playoffs have not yet started, or " +  player_name + " has not played in playoffs.**"
           first_season = int(player_seasons[0][1].split("-", 1)[0])

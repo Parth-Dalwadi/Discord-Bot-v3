@@ -191,11 +191,25 @@ def test_career_playoff_stats(nba, player):
     assert stats["PTS"] == "20.6"   # 5172 / 251
 
 
-@pytest.mark.xfail(reason="New bug: $cstatspost crashes (IndexError) for a player with no playoff games")
 def test_career_playoff_stats_for_player_without_playoffs(nba, player):
+    # Anthony Bennett's CareerTotalsPostSeason has no rows.
     result = nba.calculate_career_stats(player("anthony bennett"), "post")
-    assert isinstance(result, str)
-    assert "Anthony Bennett" in result
+    assert result == "**Anthony Bennett has not played in the playoffs.**"
+
+
+def test_current_playoffs_for_active_player_who_never_made_playoffs(nba, player):
+    # $statspost for an active player with no playoff games. Retired players never
+    # reach this code, so this uses Bennett's real (empty) playoff data with the
+    # player marked active, which is how a current non-playoff player looks.
+    active_bennett = dict(player("anthony bennett"), is_active=True)
+    result = nba.calculate_career_stats(active_bennett, "seasonPost")
+    assert result == "**Anthony Bennett has never played in the playoffs.**"
+
+
+def test_stats_helper_sends_no_playoffs_message(nba, run_command):
+    # The whole $csp command path: the text reply reaches the channel.
+    sent = run_command(nba.stats_helper, ("anthony", "bennett"), "post")
+    assert sent == ["**Anthony Bennett has not played in the playoffs.**"]
 
 
 @pytest.mark.parametrize("mode, kind", [("seasonRegular", "season."), ("seasonPost", "playoffs.")])
