@@ -1,0 +1,20 @@
+# Keep secrets and local data out of the Docker image.
+# docker-compose still supplies them at run time: .env via env_file,
+# cookies.txt via the volume line, and data/ via the botdata volume.
+.env
+.env.*
+cookies.txt
+data/
+
+# Not needed to run the bot
+.git/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.idea/
+.vscode/
+.pytest_cache/
+tests/
+*.log
+.DS_Store

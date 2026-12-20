@@ -37,3 +37,9 @@ htmlcov/
 *.db
 *.sqlite
 *.sqlite3
+
+# YouTube login cookies (contain a live account session)
+cookies.txt
+
+# The bot's database
+data/

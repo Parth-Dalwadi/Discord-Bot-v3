@@ -1,0 +1,85 @@
+"""Shared test setup.
+
+The NBA cog is tested against saved copies of real NBA data (tests/fixtures/),
+so the tests are fast, give the same result every run, and never touch the
+network. tests/record_fixtures.py refreshes those files.
+"""
+import asyncio
+import json
+import os
+import re
+
+import pytest
+import requests
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURE_DIR = os.path.join(ROOT, "tests", "fixtures")
+
+
+class SavedPlayerProfile:
+    """Stands in for nba_api's PlayerProfileV2, returning the saved JSON."""
+
+    def __init__(self, player_id, **kwargs):
+        path = os.path.join(FIXTURE_DIR, f"playerprofilev2_{player_id}.json")
+        if not os.path.exists(path):
+            raise FileNotFoundError(
+                f"No saved data for player {player_id}. Add them to tests/record_fixtures.py and run it.")
+        with open(path, encoding="utf-8") as file:
+            self._data = json.load(file)
+
+    def get_dict(self):
+        return self._data
+
+
+@pytest.fixture(autouse=True)
+def no_network(request, monkeypatch):
+    """Offline tests must never reach the NBA API by accident."""
+    if request.node.get_closest_marker("live"):
+        return
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("This test tried to use the network. Use saved fixture data instead.")
+
+    monkeypatch.setattr(requests.sessions.Session, "request", refuse)
+
+
+@pytest.fixture
+def nba(monkeypatch):
+    """A real NBA cog whose PlayerProfileV2 reads saved data."""
+    monkeypatch.chdir(ROOT)  # the cog opens resources/logos.json by relative path
+    from src import nba as nba_module
+
+    monkeypatch.setattr(nba_module.playerprofilev2, "PlayerProfileV2", SavedPlayerProfile)
+    return nba_module.NBA(client=None)
+
+
+class FakeContext:
+    """Records what a command sends, in place of a Discord channel."""
+
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, content=None, embed=None):
+        self.sent.append(embed if embed is not None else content)
+
+
+@pytest.fixture
+def run_command():
+    """Runs a cog helper such as nba.sstats_helper and returns everything it sent."""
+
+    def run(helper, *args):
+        ctx = FakeContext()
+        asyncio.run(helper(ctx, *args))
+        return ctx.sent
+
+    return run
+
+
+def stat_values(embed):
+    """Turns a stats embed into {"GP": "81", "PTS": "23.3", "FG%": "0.513", ...}.
+
+    Ignores the *** and ` formatting, so tests check the numbers, not the styling.
+    """
+    text = " ".join(field.value for field in embed.fields)
+    text = text.replace("*", "").replace("`", "")
+    return dict(re.findall(r"([A-Z0-9%]+): ([0-9.]+|N/A|None)", text))

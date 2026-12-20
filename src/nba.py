@@ -196,7 +196,11 @@ class NBA(commands.Cog):
     gs = 0
     
     if first_season < 1981:
+      traded_seasons = {row[1] for row in player_seasons if row[4] == "TOT"}
+
       for i in range(len(player_seasons)):
+        if player_seasons[i][1] in traded_seasons and player_seasons[i][4] != "TOT":
+          continue  # this season is already counted through its TOT row
         season = int(player_seasons[i][1].split("-", 1)[0])
   
         def add_games_played(stat):
@@ -369,14 +373,15 @@ class NBA(commands.Cog):
 
     stats = []
 
-    for i in range(len(seasons)):
-      if i == 0:
-        first_season = int(seasons[i][1].split("-", 1)[0])
-      if season in seasons[i]:
-        stats = seasons[i]
-        break
+    matches = [row for row in seasons if row[1] == season]
+    totals = [row for row in matches if row[4] == "TOT"]
+    if totals:
+      stats = totals[0]   # traded that season (any number of teams): use the combined row
+    elif matches:
+      stats = matches[0]  # one team: its only row
 
     if stats != []:
+      first_season = int(seasons[0][1].split("-", 1)[0])
       stats_dict = {}
       games_played, gs = self.less_than_1981(first_season, [stats])
 
