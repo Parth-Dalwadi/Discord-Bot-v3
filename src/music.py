@@ -1,14 +1,20 @@
 import discord
+import json
 import logging
 import os
 import random
 import subprocess
 import sys
+import time
 import nacl
 from discord.ext import commands
 import yt_dlp as youtube_dl
 
 log = logging.getLogger(__name__)
+
+# YouTube's stream links expire after about 6 hours, so a saved lookup is only
+# reused while it's younger than this. Older ones are looked up again.
+LOOKUP_MAX_AGE = 5 * 60 * 60
 
 
 class YTDLPOpusAudio(discord.FFmpegOpusAudio):
@@ -138,6 +144,11 @@ class Music(commands.Cog):
                             else:
                                 info = ydl.extract_info("ytsearch:" + " ".join(url), download=False)['entries'][0]
 
+                            info = ydl.sanitize_info(info)  # plain JSON data, so the download process can reuse it
+                            for key in ("automatic_captions", "subtitles", "heatmap"):
+                                info.pop(key, None)  # big and unused: ~590 KB down to ~80 KB per song
+                            fetched_at = time.time()
+
                             url2 = info["url"]
                             title_url = str(info.get('webpage_url', None))
                             temp_title = str(info.get('title', None))
@@ -154,7 +165,7 @@ class Music(commands.Cog):
                             duration = mins + ":" + seconds
 
                         if self.is_playing[ctx.guild.id] == True:
-                            self.queue[ctx.guild.id].append([title_url, title, channel, duration, thumbnail])
+                            self.queue[ctx.guild.id].append([title_url, title, channel, duration, thumbnail, info, fetched_at])
                             embed = discord.Embed(title="**Song added:**", description=self.has_star(title),
                                                   color=0x4B0082)
                             embed.add_field(name="**Channel:**", value="***" + channel + "***", inline=True)
@@ -169,7 +180,7 @@ class Music(commands.Cog):
                             self.channel[ctx.guild.id] = channel
                             self.duration[ctx.guild.id] = duration
                             self.thumbnail[ctx.guild.id] = thumbnail
-                            source = self.ytdlp_source(title_url)
+                            source = self.ytdlp_source(title_url, info, fetched_at)
                             vc.play(source, after=lambda e: self.play_next(ctx))
                             await ctx.invoke(self.client.get_command("current"))
                     except Exception:
@@ -182,13 +193,25 @@ class Music(commands.Cog):
         else:
             await ctx.send("**Not in a channel - can't play a video.**")
 
-    def ytdlp_source(self, page_url):
+    def ytdlp_source(self, page_url, info=None, fetched_at=None):
         command = [sys.executable, "-m", "yt_dlp", "-f", self.YDL_OPTIONS["format"], "-o", "-", "--quiet",
                    "--no-warnings", "--no-playlist"]
         if self.YDL_OPTIONS.get("cookiefile"):
             command += ["--cookies", self.YDL_OPTIONS["cookiefile"]]
-        command.append(page_url)
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=None)
+
+        if info is not None and time.time() - fetched_at < LOOKUP_MAX_AGE:
+            # Reuse $play's lookup ("-" = read it from stdin), so this process skips
+            # straight to downloading instead of asking YouTube about the song again.
+            command += ["--load-info-json", "-"]
+        else:
+            command.append(page_url)  # no saved lookup, or its links may have expired
+            info = None
+
+        process = subprocess.Popen(command, stdin=subprocess.PIPE if info else None,
+                                   stdout=subprocess.PIPE, stderr=None)
+        if info:
+            process.stdin.write(json.dumps(info).encode())
+            process.stdin.close()
         return YTDLPOpusAudio(process, options="-vn")
 
     def play_next(self, ctx):
@@ -196,12 +219,13 @@ class Music(commands.Cog):
             vc = ctx.voice_client
             queue = self.queue[ctx.guild.id]
             url = queue[0][0]
+            info, fetched_at = queue[0][5], queue[0][6]
             self.title[ctx.guild.id] = queue[0][1]
             self.channel[ctx.guild.id] = queue[0][2]
             self.duration[ctx.guild.id] = queue[0][3]
             self.thumbnail[ctx.guild.id] = queue[0][4]
             self.queue[ctx.guild.id].pop(0)
-            vc.play(self.ytdlp_source(url), after=lambda e: self.play_next(ctx))
+            vc.play(self.ytdlp_source(url, info, fetched_at), after=lambda e: self.play_next(ctx))
         else:
             self.is_playing[ctx.guild.id] = False
 
