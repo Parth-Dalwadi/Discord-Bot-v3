@@ -423,7 +423,7 @@ class NBA(commands.Cog):
     finished_games = ""
 
     def check_if_series(series):
-      if series != '' or series != None:
+      if series:
         return "\n***`" + series + "`***\n\n"
       return "\n\n"
   
