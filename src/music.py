@@ -1,3 +1,4 @@
+import asyncio
 import discord
 import json
 import logging
@@ -133,36 +134,29 @@ class Music(commands.Cog):
             if is_admin == True or ctx.author.voice is not None:
                 if is_admin == True or ctx.voice_client.channel == ctx.author.voice.channel:
                     try:
+                        info = await asyncio.to_thread(self.lookup, url)  # the bot keeps running meanwhile
+                        fetched_at = time.time()
+
+                        # The bot may have been disconnected (or moved) during the lookup.
                         vc = ctx.voice_client
-                        with youtube_dl.YoutubeDL(self.YDL_OPTIONS) as ydl:
-                            # print("Searching YouTube for:", f"ytsearch:{url}")
-                            if len(url) == 1 and ("/" in url[0] or "." in url[0]):
-                                info = ydl.extract_info(url[0], download=False)
-                            elif len(url) == 1:
-                                # A single word with no "/" or "." is a search term, not a link.
-                                info = ydl.extract_info(f"ytsearch:{url[0]}", download=False)['entries'][0]
-                            else:
-                                info = ydl.extract_info("ytsearch:" + " ".join(url), download=False)['entries'][0]
+                        if vc is None or not vc.is_connected():
+                            await ctx.send("**CP3 left the voice channel before the song could start.**")
+                            return
 
-                            info = ydl.sanitize_info(info)  # plain JSON data, so the download process can reuse it
-                            for key in ("automatic_captions", "subtitles", "heatmap"):
-                                info.pop(key, None)  # big and unused: ~590 KB down to ~80 KB per song
-                            fetched_at = time.time()
+                        url2 = info["url"]
+                        title_url = str(info.get('webpage_url', None))
+                        temp_title = str(info.get('title', None))
+                        title = f"[{temp_title}]({title_url})"
+                        channel = str(info.get('channel', None))
+                        duration = info.get('duration', None)
+                        thumbnail = str(info.get('thumbnail', None))
+                        mins = str(duration // 60)
+                        seconds = str(duration % 60)
 
-                            url2 = info["url"]
-                            title_url = str(info.get('webpage_url', None))
-                            temp_title = str(info.get('title', None))
-                            title = f"[{temp_title}]({title_url})"
-                            channel = str(info.get('channel', None))
-                            duration = info.get('duration', None)
-                            thumbnail = str(info.get('thumbnail', None))
-                            mins = str(duration // 60)
-                            seconds = str(duration % 60)
+                        if len(seconds) < 2:
+                            seconds = "0" + seconds
 
-                            if len(seconds) < 2:
-                                seconds = "0" + seconds
-
-                            duration = mins + ":" + seconds
+                        duration = mins + ":" + seconds
 
                         if self.is_playing[ctx.guild.id] == True:
                             self.queue[ctx.guild.id].append([title_url, title, channel, duration, thumbnail, info, fetched_at])
@@ -193,6 +187,22 @@ class Music(commands.Cog):
         else:
             await ctx.send("**Not in a channel - can't play a video.**")
 
+    def lookup(self, url):
+        """Asks YouTube about the song. Blocking, so $play runs it in a background thread."""
+        with youtube_dl.YoutubeDL(self.YDL_OPTIONS) as ydl:
+            # print("Searching YouTube for:", f"ytsearch:{url}")
+            if len(url) == 1 and ("/" in url[0] or "." in url[0]):
+                info = ydl.extract_info(url[0], download=False)
+            elif len(url) == 1:
+                # A single word with no "/" or "." is a search term, not a link.
+                info = ydl.extract_info(f"ytsearch:{url[0]}", download=False)['entries'][0]
+            else:
+                info = ydl.extract_info("ytsearch:" + " ".join(url), download=False)['entries'][0]
+            info = ydl.sanitize_info(info)  # plain JSON data, so the download process can reuse it
+        for key in ("automatic_captions", "subtitles", "heatmap"):
+            info.pop(key, None)  # big and unused: ~590 KB down to ~80 KB per song
+        return info
+
     def ytdlp_source(self, page_url, info=None, fetched_at=None):
         command = [sys.executable, "-m", "yt_dlp", "-f", self.YDL_OPTIONS["format"], "-o", "-", "--quiet",
                    "--no-warnings", "--no-playlist"]
@@ -215,6 +225,8 @@ class Music(commands.Cog):
         return YTDLPOpusAudio(process, options="-vn")
 
     def play_next(self, ctx):
+        if ctx.guild.id not in self.queue:
+            return  # bot was disconnected; on_voice_state_update already cleaned up this server
         if len(self.queue[ctx.guild.id]) > 0:
             vc = ctx.voice_client
             queue = self.queue[ctx.guild.id]
