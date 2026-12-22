@@ -2,7 +2,7 @@
 
 A Discord bot holds a permanent connection open, so it needs an always-on host. A single small EC2 instance is the simplest fit (Lambda doesn't suit it).
 
-What this bot runs on: **`t4g.micro` (ARM), Ubuntu 26.04 LTS, 2 GB swap**, encrypted EBS disk. That's enough for one or two servers playing music. If you see stuttering with several servers playing at once, stop the instance and change it to `t4g.small` (same family, same disk). The image builds on ARM and x86. No inbound ports are needed, so the security group only allows SSH from your own IP.
+What this bot runs on: **`t4g.micro` (ARM), Ubuntu 26.04 LTS, 1 GB swap**, encrypted EBS disk. That's enough for one or two servers playing music. If you see stuttering with several servers playing at once, stop the instance and change it to `t4g.small` (same family, same disk). The image builds on ARM and x86. No inbound ports are needed, so the security group only allows SSH from your own IP.
 
 ## 1. Discord Developer Portal (one time)
 
@@ -26,8 +26,8 @@ ssh -i ~/.ssh/<your-key>.pem ubuntu@<server-ip>
 sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git
 sudo usermod -aG docker $USER      # log out and back in afterwards
 
-# 2 GB swap, so a 1 GB instance doesn't run out of memory during builds
-sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+# 1 GB swap, so a 1 GB instance doesn't run out of memory during builds
+sudo fallocate -l 1G /swapfile && sudo chmod 600 /swapfile
 sudo mkswap /swapfile && sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
@@ -84,15 +84,32 @@ Servers that aren't imported just fall back to the `$` prefix.
 
 ## 7. Updating
 
-Push from your own machine, then on the server:
+Pushing to `main` deploys automatically (section 8): GitHub runs the tests, then tells the server to pull and rebuild. The bot is offline for about 10-20 seconds while it restarts.
+
+To update by hand instead (or if Actions is down):
 
 ```bash
 cd ~/Discord-Bot-v3
 git pull
-docker compose up -d --build    # rebuilds and restarts; also picks up .env changes
+sh scripts/deploy.sh    # rebuilds, restarts and waits for the bot to log in
 ```
 
+After editing `.env` on the server, run `docker compose up -d` to apply it.
+
 Rebuild every few weeks even without code changes (`docker compose build --pull && docker compose up -d`): yt-dlp needs to stay current to keep YouTube working.
+
+## 8. Automatic deploys (GitHub Actions)
+
+`.github/workflows/ci-cd.yml` runs the tests on every push and pull request. On a push to `main` that passes, it signs in to AWS with OIDC (no stored AWS keys) and uses SSM Run Command to run `git pull` and `scripts/deploy.sh` on the server (no SSH needed).
+
+One-time AWS setup:
+
+1. **Instance role:** an IAM role for EC2 with `AmazonSSMManagedInstanceCore`, attached to the instance (EC2 → Actions → Security → Modify IAM role). The instance should then show Online in Systems Manager → Fleet Manager. If it doesn't, `sudo snap restart amazon-ssm-agent`.
+2. **OIDC provider:** IAM → Identity providers → OpenID Connect, URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
+3. **Deploy role:** IAM role with Web identity trust for that provider, limited to this repo and the `main` branch. Inline policy allowing only `ec2:DescribeInstances`, `ssm:SendCommand` on this instance and the `AWS-RunShellScript` document, and `ssm:GetCommandInvocation` / `ssm:ListCommandInvocations`. It can't start, stop or delete anything.
+4. **GitHub secrets** (repo → Settings → Secrets and variables → Actions): `AWS_DEPLOY_ROLE_ARN` (the deploy role's ARN) and `BOT_INSTANCE_ID`.
+
+If the server is off (the nightly schedule stops it from 4 to 11 AM ET), the deploy is skipped with a warning. Use **Run workflow** on the Actions tab once it's back up.
 
 ## Known risks on AWS
 

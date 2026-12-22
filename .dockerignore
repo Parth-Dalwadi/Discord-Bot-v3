@@ -16,5 +16,7 @@ __pycache__/
 .vscode/
 .pytest_cache/
 tests/
+.github/
+requirements-dev.txt
 *.log
 .DS_Store
