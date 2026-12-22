@@ -71,8 +71,13 @@ class Misc(commands.Cog):
   @commands.command()
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def math(self, ctx):
-    file = discord.File("resources/math.png", filename="math.png")
+    file = discord.File("resources/sega-math.png", filename="sega-math.png")
     await ctx.send(file = file)
+
+  @commands.command()
+  @commands.bot_has_permissions(send_messages=True, embed_links=True)
+  async def crisis(self, ctx):
+    await ctx.send("https://www.youtube.com/watch?v=ubG3JWeYokI")
 
 async def setup(client):
   await client.add_cog(Misc(client))
