@@ -231,6 +231,8 @@ class Music(commands.Cog):
         if ctx.guild.id not in self.queue:
             return  # bot was disconnected; on_voice_state_update already cleaned up this server
         if len(self.queue[ctx.guild.id]) > 0:
+            # Something was queued after $crisis, so this is a normal music session now: don't auto-leave.
+            self.leave_when_done.discard(ctx.guild.id)
             vc = ctx.voice_client
             queue = self.queue[ctx.guild.id]
             url = queue[0][0]
