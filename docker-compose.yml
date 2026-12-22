@@ -11,6 +11,12 @@ services:
       # YouTube cookies, so $play isn't blocked as a bot. cookies.txt is not in git:
       # copy it next to this file by hand on each machine. Must be writable.
       - ./cookies.txt:/app/cookies.txt
+    # Keep the bot's logs from slowly filling the disk.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"   # start a new log file at 10 MB
+        max-file: "3"     # keep at most 3 files (30 MB in total)
 
 volumes:
   botdata:
