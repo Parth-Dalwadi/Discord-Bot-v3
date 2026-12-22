@@ -17,6 +17,9 @@ log = logging.getLogger(__name__)
 # reused while it's younger than this. Older ones are looked up again.
 LOOKUP_MAX_AGE = 5 * 60 * 60
 
+# CP3 leaves a voice channel once it has had no people in it (bots don't count) for this long.
+ALONE_TIMEOUT = 5 * 60
+
 
 class YTDLPOpusAudio(discord.FFmpegOpusAudio):
     """Plays audio that a yt-dlp subprocess downloads and pipes into ffmpeg.
@@ -43,6 +46,7 @@ class Music(commands.Cog):
         self.queue = {}
         self.is_playing = {}
         self.leave_when_done = set()  # servers where CP3 should leave after the last song ($crisis)
+        self.alone_timers = {}  # server id -> countdown that makes CP3 leave if its channel stays empty
         self.FFMPEG_OPTIONS = {
             "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
             "options": "-vn"
@@ -82,6 +86,32 @@ class Music(commands.Cog):
                     del self.thumbnail[member.guild.id]
 
                 self.leave_when_done.discard(member.guild.id)
+
+        # Anyone joining, leaving or moving can change whether CP3 is alone, so check every time.
+        self.check_alone(member.guild)
+
+    def check_alone(self, guild):
+        """Starts a countdown when CP3's voice channel has no people in it, and cancels it when someone is back."""
+        vc = guild.voice_client
+        timer = self.alone_timers.get(guild.id)
+        if vc is not None and vc.channel is not None and not self.people_in(vc.channel):
+            if timer is None or timer.done():
+                self.alone_timers[guild.id] = asyncio.create_task(self.leave_if_still_alone(guild))
+        elif timer is not None:
+            timer.cancel()
+            del self.alone_timers[guild.id]
+
+    def people_in(self, channel):
+        return [m for m in channel.members if not m.bot]
+
+    async def leave_if_still_alone(self, guild):
+        await asyncio.sleep(ALONE_TIMEOUT)
+        self.alone_timers.pop(guild.id, None)
+        vc = guild.voice_client
+        # Double-check: someone may have joined right at the end of the countdown.
+        if vc is not None and vc.channel is not None and not self.people_in(vc.channel):
+            log.info("Leaving voice in guild %s: nobody there for %s seconds", guild.id, ALONE_TIMEOUT)
+            await vc.disconnect()
 
     def has_star(self, title):
         if "*" in title:
