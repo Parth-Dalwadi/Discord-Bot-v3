@@ -68,5 +68,11 @@ class Misc(commands.Cog):
     for embed in embeds:
       await ctx.send(embed=embed)
 
+  @commands.command()
+  @commands.bot_has_permissions(send_messages=True, embed_links=True)
+  async def math(self, ctx):
+    file = discord.File("resources/math.png", filename="math.png")
+    await ctx.send(file = file)
+
 async def setup(client):
   await client.add_cog(Misc(client))
