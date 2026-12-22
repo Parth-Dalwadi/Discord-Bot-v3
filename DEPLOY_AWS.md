@@ -2,44 +2,74 @@
 
 A Discord bot holds a permanent connection open, so it needs an always-on host. A single small EC2 instance is the simplest fit (Lambda doesn't suit it).
 
-Recommended: Ubuntu 24.04 or Amazon Linux 2023, `t4g.small` (ARM) or `t3.small` (x86), 20 GB disk. The image builds on both architectures. No inbound ports are needed, so the security group can allow SSH from your IP only.
+What this bot runs on: **`t4g.micro` (ARM), Ubuntu 26.04 LTS, 2 GB swap**, encrypted EBS disk. That's enough for one or two servers playing music. If you see stuttering with several servers playing at once, stop the instance and change it to `t4g.small` (same family, same disk). The image builds on ARM and x86. No inbound ports are needed, so the security group only allows SSH from your own IP.
 
 ## 1. Discord Developer Portal (one time)
 
 The bot uses `discord.Intents().all()`. In the portal, under Bot, turn on **Presence Intent, Server Members Intent and Message Content Intent**, or the bot will fail to log in. If you ever want a fresh token, reset it there.
 
-## 2. Store the token in SSM Parameter Store
+## 2. Connect to the instance
+
+When you create the instance, AWS gives you a `.pem` key file. Keep it private:
 
 ```bash
-aws ssm put-parameter --name /discord-bot/token --type SecureString --value 'YOUR_TOKEN'
+mv ~/Downloads/<your-key>.pem ~/.ssh/ && chmod 400 ~/.ssh/<your-key>.pem
+ssh -i ~/.ssh/<your-key>.pem ubuntu@<server-ip>
 ```
 
-Give the instance an IAM role with `ssm:GetParameter` on that parameter (and `kms:Decrypt` if you use a custom key).
+`exit` takes you back to your own machine. If your home IP changes, update the security group's SSH rule ("My IP") or SSH will time out.
 
-## 3. Set up the instance
+## 3. Set up the instance (one time)
 
 ```bash
-# Ubuntu: install Docker
-sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 awscli unzip
-sudo usermod -aG docker $USER   # log out and back in afterwards
+# Docker + Compose + git
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git
+sudo usermod -aG docker $USER      # log out and back in afterwards
+
+# 2 GB swap, so a 1 GB instance doesn't run out of memory during builds
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+
+git clone https://github.com/<you>/Discord-Bot-v3.git && cd Discord-Bot-v3
 ```
 
-Copy the project folder to the instance (git clone, scp or rsync), then in that folder:
+## 4. Secrets: `.env` and `cookies.txt` (never in git)
+
+Both files are in `.gitignore` and `.dockerignore`, so they have to be put on the server by hand.
+
+**From your own machine** (in the project folder), copy them over:
 
 ```bash
-echo "token=$(aws ssm get-parameter --name /discord-bot/token --with-decryption \
-  --query Parameter.Value --output text)" > .env
-chmod 600 .env
+scp -i ~/.ssh/<your-key>.pem .env cookies.txt ubuntu@<server-ip>:~/Discord-Bot-v3/
+```
 
+**Or on the server**, create `.env` with `nano .env` (save: Ctrl+O, Enter; exit: Ctrl+X). See `.env-example` for every setting. Then lock both down:
+
+```bash
+chmod 600 .env cookies.txt
+```
+
+- `cookies.txt` must stay writable by the server's user (uid 1000, the same as the container's `bot` user), because yt-dlp updates it.
+- `docker-compose.yml` already mounts `cookies.txt` and sets `YTDLP_COOKIES`, so there's nothing to change there.
+- On AWS, also set `NBA_STATS_PROXY` in `.env` (see "Known risks" below).
+- Optional alternative for the token: keep it in SSM Parameter Store (`aws ssm put-parameter --name /discord-bot/token --type SecureString ...`) and write `.env` from it with `aws ssm get-parameter --with-decryption`. That needs an instance IAM role with `ssm:GetParameter`.
+
+## 5. Start the bot
+
+```bash
 docker compose build
-docker compose run --rm bot python scripts/preflight.py --network   # read the output!
 docker compose up -d
-docker compose logs -f      # look for "Logged in as ..."
+docker compose logs -f      # look for "Logged in as ...", then Ctrl+C (the bot keeps running)
 ```
 
-`restart: unless-stopped` brings the bot back after crashes and reboots (Docker starts on boot).
+`restart: unless-stopped` brings the bot back after crashes and reboots (Docker starts on boot). Tested with `sudo reboot`: the bot is back about 40 seconds after boot.
 
-## 4. Move your Replit data (optional, only prefixes matter)
+**Only run one copy of the bot at a time.** Two copies with the same token (e.g. PyCharm and the server) both answer every command.
+
+`scripts/preflight.py --network` checks the setup, but its music test can hang: the search it uses returns a 24/7 livestream. Press Ctrl+C if it gets stuck there.
+
+## 6. Move your Replit data (optional, only prefixes matter)
 
 In your Replit, run `python3 migration/export_replit_data.py` and download `replit_export.json`. On the server:
 
@@ -52,17 +82,20 @@ docker compose up -d
 
 Servers that aren't imported just fall back to the `$` prefix.
 
-## 5. Updating
+## 7. Updating
+
+Push from your own machine, then on the server:
 
 ```bash
-git pull   # or copy the new files
-docker compose build --pull && docker compose up -d
+cd ~/Discord-Bot-v3
+git pull
+docker compose up -d --build    # rebuilds and restarts; also picks up .env changes
 ```
 
-Rebuild every few weeks even without code changes: yt-dlp needs to stay current to keep YouTube working.
+Rebuild every few weeks even without code changes (`docker compose build --pull && docker compose up -d`): yt-dlp needs to stay current to keep YouTube working.
 
 ## Known risks on AWS
 
-- **YouTube may refuse AWS addresses** ("Sign in to confirm you're not a bot"). If so, export cookies from a throwaway Google account, save them as `cookies.txt`, enable the volume line in `docker-compose.yml` and set `YTDLP_COOKIES=/app/cookies.txt` in `.env`. Cookies expire and the account can be flagged, so don't use a personal account. The alternative is a residential proxy or a PO-token provider plugin.
-- **stats.nba.com is known to time out or block cloud IPs.** `preflight.py --network` tells you right away whether the NBA commands will work from your instance.
+- **YouTube refuses AWS addresses without cookies** ("Sign in to confirm you're not a bot"). Export cookies from a throwaway Google account, save them as `cookies.txt` and copy it to the server (step 4). Cookies expire and the account can be flagged, so don't use a personal account. If `$play` starts failing with "Sign in", export fresh cookies, copy them over and run `docker compose restart`.
+- **stats.nba.com blocks cloud IPs** (AWS, GCP, Azure...): stats commands time out without it. The fix is a residential proxy used only for the stats commands: set `NBA_STATS_PROXY=http://username:password@host:port` in `.env` and restart. Without it, the stats commands reply "unavailable" after 8 seconds and the rest of the bot keeps working. `$games` uses cdn.nba.com, which works from AWS without a proxy. Each stats command uses about 15 KB of proxy traffic.
 - Replit's keep-alive web server is gone, so nothing listens on a port anymore. That is intentional.
