@@ -5,16 +5,30 @@
 set -e
 cd "$(dirname "$0")/.."
 
-# Fingerprint of an image's contents (layers + run settings). We can't compare image IDs:
-# with Docker's containerd image store, every build gets a new ID even when nothing changed.
-content() { docker image inspect -f '{{json .RootFS.Layers}} {{json .Config}}' "$1" 2>/dev/null | sha256sum; }
+# Fingerprint of an image's contents (layers + run settings), or nothing if the image can't be read.
+# We can't compare image IDs: with Docker's containerd image store, every build gets a new ID
+# even when nothing changed.
+content() {
+  out=$(docker image inspect -f '{{json .RootFS.Layers}} {{json .Config}}' "$1" 2>/dev/null) || return 0
+  if [ -n "$out" ]; then printf '%s' "$out" | sha256sum; fi
+}
 
 echo "Deploying: $(git log -1 --format='%h %s')"
 image=$(docker compose config --images bot)
+
+# Fingerprint what the bot is running BEFORE building: a build moves the tag, and the bot's
+# original image can't be inspected after that. If it already can't be (an earlier deploy
+# skipped the restart), use the tagged image: we only skip restarts when the two match.
+container=$(docker compose ps -q --status running bot)
+before=""
+if [ -n "$container" ]; then
+  before=$(content "$(docker inspect -f '{{.Image}}' "$container")")
+  [ -n "$before" ] || before=$(content "$image")
+fi
+
 docker compose build --quiet
 
-container=$(docker compose ps -q --status running bot)
-if [ -n "$container" ] && [ "$(content "$(docker inspect -f '{{.Image}}' "$container")")" = "$(content "$image")" ]; then
+if [ -n "$before" ] && [ "$before" = "$(content "$image")" ]; then
   echo "Image contents unchanged and bot running, not restarting."
   docker image prune -f
   exit 0
