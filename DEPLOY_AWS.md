@@ -19,6 +19,13 @@ ssh -i ~/.ssh/<your-key>.pem ubuntu@<server-ip>
 
 `exit` takes you back to your own machine. If your home IP changes, update the security group's SSH rule ("My IP") or SSH will time out.
 
+The server's public IP changes every time it starts (for example after the nightly stop/start in section 9). Look up the current one with:
+
+```bash
+aws ec2 describe-instances --instance-ids <instance-id> --region <region> \
+  --query 'Reservations[0].Instances[0].PublicIpAddress' --output text
+```
+
 ## 3. Set up the instance (one time)
 
 ```bash
@@ -84,19 +91,19 @@ Servers that aren't imported just fall back to the `$` prefix.
 
 ## 7. Updating
 
-Pushing to `main` deploys automatically (section 8): GitHub runs the tests, then tells the server to pull and rebuild. The bot is offline for about 10-20 seconds while it restarts.
+Pushing to `main` deploys automatically (section 8): GitHub runs the tests, then tells the server to pull and rebuild. The bot only restarts if the image actually changed (code, Dockerfile or requirements), and is offline for about 10-20 seconds while it does.
 
 To update by hand instead (or if Actions is down):
 
 ```bash
 cd ~/Discord-Bot-v3
 git pull
-sh scripts/deploy.sh    # rebuilds, restarts and waits for the bot to log in
+sh scripts/deploy.sh    # rebuilds; if anything changed, restarts and waits for the bot to log in
 ```
 
 After editing `.env` on the server, run `docker compose up -d` to apply it.
 
-Rebuild every few weeks even without code changes (`docker compose build --pull && docker compose up -d`): yt-dlp needs to stay current to keep YouTube working.
+Rebuild from scratch every few weeks even without code changes (`docker compose build --pull --no-cache && docker compose up -d`): yt-dlp needs to stay current to keep YouTube working. `--no-cache` matters: a normal build reuses the cached `pip install` step and keeps the old yt-dlp.
 
 ## 8. Automatic deploys (GitHub Actions)
 
@@ -106,10 +113,21 @@ One-time AWS setup:
 
 1. **Instance role:** an IAM role for EC2 with `AmazonSSMManagedInstanceCore`, attached to the instance (EC2 → Actions → Security → Modify IAM role). The instance should then show Online in Systems Manager → Fleet Manager. If it doesn't, `sudo snap restart amazon-ssm-agent`.
 2. **OIDC provider:** IAM → Identity providers → OpenID Connect, URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
-3. **Deploy role:** IAM role with Web identity trust for that provider, limited to this repo and the `main` branch. Inline policy allowing only `ec2:DescribeInstances`, `ssm:SendCommand` on this instance and the `AWS-RunShellScript` document, and `ssm:GetCommandInvocation` / `ssm:ListCommandInvocations`. It can't start, stop or delete anything.
+3. **Deploy role:** IAM role with Web identity trust for that provider, limited to this repo and the `main` branch. Check the trust policy's `sub` afterwards: GitHub now sends `repo:<owner>@<owner-id>/<repo>@<repo-id>:ref:refs/heads/main` (with numeric IDs), but the console wizard writes the older `repo:<owner>/<repo>:ref:refs/heads/main`, which fails with "Not authorized to perform sts:AssumeRoleWithWebIdentity". CloudTrail's `AssumeRoleWithWebIdentity` events show the exact value GitHub sent. Inline policy allowing only `ec2:DescribeInstances`, `ssm:SendCommand` on this instance and the `AWS-RunShellScript` document, and `ssm:GetCommandInvocation` / `ssm:ListCommandInvocations`. It can't start, stop or delete anything.
 4. **GitHub secrets** (repo → Settings → Secrets and variables → Actions): `AWS_DEPLOY_ROLE_ARN` (the deploy role's ARN) and `BOT_INSTANCE_ID`.
 
-If the server is off (the nightly schedule stops it from 4 to 11 AM ET), the deploy is skipped with a warning. Use **Run workflow** on the Actions tab once it's back up.
+The workflow also runs every day at 11:05 AM ET, just after the server starts. If the server was off when you pushed (the nightly schedule in section 9 stops it from 4 to 11 AM ET), that push's deploy is skipped with a warning, and the 11:05 run deploys it. If nothing changed, the 11:05 run doesn't restart the bot. **Run workflow** on the Actions tab deploys by hand at any time.
+
+`scripts/deploy.sh` compares the image's contents (layers and settings), not its ID: with Docker's containerd image store, every build gets a new ID even when nothing changed.
+
+## 9. Nightly stop/start (optional, saves money)
+
+The bot is rarely used overnight, so EventBridge Scheduler stops the instance at 4 AM and starts it at 11 AM (America/New_York). That cuts about 30% off the EC2 and public IP cost. The bot comes back by itself after the start (Docker starts on boot and `restart: unless-stopped` starts the bot) in about 35 seconds.
+
+- Two recurring schedules, `cron(0 4 * * ? *)` with target EC2 StopInstances and `cron(0 11 * * ? *)` with StartInstances, flexible time window off.
+- An IAM role trusted by `scheduler.amazonaws.com`, allowed only `ec2:StartInstances` and `ec2:StopInstances` on this one instance.
+- The public IP changes on every start (see section 2). Deploys don't care, because SSM finds the server by instance ID.
+- To test without waiting, create one-time `at(...)` schedules with "Action after completion" set to DELETE.
 
 ## Known risks on AWS
 
