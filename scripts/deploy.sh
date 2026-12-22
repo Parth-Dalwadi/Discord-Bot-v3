@@ -1,19 +1,22 @@
 #!/bin/sh
-# Rebuild the bot with the code that's currently checked out, and restart it only if the image changed.
+# Rebuild the bot with the code that's currently checked out, and restart it only if the image's contents changed.
 # The CI/CD workflow runs this on the server after git pull; you can also run it by hand.
 # (.env changes aren't picked up here: run `docker compose up -d` after editing .env.)
 set -e
 cd "$(dirname "$0")/.."
 
+# Fingerprint of an image's contents (layers + run settings). We can't compare image IDs:
+# with Docker's containerd image store, every build gets a new ID even when nothing changed.
+content() { docker image inspect -f '{{json .RootFS.Layers}} {{json .Config}}' "$1" 2>/dev/null | sha256sum; }
+
 echo "Deploying: $(git log -1 --format='%h %s')"
 image=$(docker compose config --images bot)
-old_image=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null || true)
 docker compose build --quiet
-new_image=$(docker image inspect -f '{{.Id}}' "$image")
 
-# Compare image IDs ourselves: Compose sometimes recreates the container even when nothing changed.
-if [ "$old_image" = "$new_image" ] && [ -n "$(docker compose ps -q --status running bot)" ]; then
-  echo "Image unchanged and bot running, not restarting."
+container=$(docker compose ps -q --status running bot)
+if [ -n "$container" ] && [ "$(content "$(docker inspect -f '{{.Image}}' "$container")")" = "$(content "$image")" ]; then
+  echo "Image contents unchanged and bot running, not restarting."
+  docker image prune -f
   exit 0
 fi
 
