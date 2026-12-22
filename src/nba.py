@@ -2,6 +2,7 @@ import asyncio
 import discord
 import json
 import logging
+import os
 import calendar
 import nba_api
 from discord.ext import commands
@@ -21,6 +22,9 @@ log = logging.getLogger(__name__)
 # stats.nba.com often doesn't answer cloud servers (e.g. AWS) at all, so don't wait
 # the default 30 seconds for it.
 STATS_TIMEOUT = 8
+# Residential proxy for stats.nba.com, which blocks cloud servers like AWS. Set NBA_STATS_PROXY in .env.
+# "" means connect directly (also stops nba_api picking up its own NBA_API_PROXY setting).
+STATS_PROXY = os.environ.get("NBA_STATS_PROXY", "")
 STATS_UNAVAILABLE = "**NBA stats are unavailable right now. Try again later.**"
 
 class NBA(commands.Cog):
@@ -86,7 +90,7 @@ class NBA(commands.Cog):
       return str1
     
     if info == "Home" or info == "Away":
-      stands = leaguestandings.LeagueStandings(timeout=STATS_TIMEOUT).get_dict()["resultSets"][0]["rowSet"]
+      stands = leaguestandings.LeagueStandings(timeout=STATS_TIMEOUT, proxy=STATS_PROXY).get_dict()["resultSets"][0]["rowSet"]
 
       for stand in stands:
         if id in stand:
@@ -99,7 +103,7 @@ class NBA(commands.Cog):
 
       embed = discord.Embed(title=check_none_team(record), description="***" + self.logos[tricode] + " " + self.name_ends_with_s(team_name) + " " + info + " Record***", color=0x76C4AE)
     else:
-      team = teamdetails.TeamDetails(team_id=id, timeout=STATS_TIMEOUT).get_dict()["resultSets"][0]["rowSet"][0]
+      team = teamdetails.TeamDetails(team_id=id, timeout=STATS_TIMEOUT, proxy=STATS_PROXY).get_dict()["resultSets"][0]["rowSet"][0]
       embed = discord.Embed(description= self.logos[tricode] + " ***" + self.name_ends_with_s(team_name) + " " + info + "***", color = 0x87CEEB)
       
       if info == "Arena":
@@ -248,7 +252,7 @@ class NBA(commands.Cog):
   def calculate_career_stats(self, player, type):
     player_name = player["full_name"]
     player_id = player["id"]
-    player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id, timeout=STATS_TIMEOUT).get_dict()["resultSets"]
+    player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id, timeout=STATS_TIMEOUT, proxy=STATS_PROXY).get_dict()["resultSets"]
 
     if type == "seasons" or type == "postseasons":
       def seasons_loop(type):
@@ -367,7 +371,7 @@ class NBA(commands.Cog):
   def get_specific_stats(self, player, type, season):
     player_name = player["full_name"]
     player_id = player["id"]
-    player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id, timeout=STATS_TIMEOUT).get_dict()["resultSets"]
+    player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id, timeout=STATS_TIMEOUT, proxy=STATS_PROXY).get_dict()["resultSets"]
 
     def get_seasons(type):
       if type == "regular":
@@ -429,7 +433,7 @@ class NBA(commands.Cog):
       await ctx.send(embed=embed)
 
   def nba_leaders(self, data_header, print_header):
-    leaders = alltimeleadersgrids.AllTimeLeadersGrids(timeout=STATS_TIMEOUT)
+    leaders = alltimeleadersgrids.AllTimeLeadersGrids(timeout=STATS_TIMEOUT, proxy=STATS_PROXY)
     leaders_set = leaders.get_dict()["resultSets"]
     temp = ""
     
@@ -442,7 +446,7 @@ class NBA(commands.Cog):
         return embed
         
   def nba_standings(self, data_conference, header_conference):
-    stands = leaguestandings.LeagueStandings(timeout=STATS_TIMEOUT).get_dict()["resultSets"][0]["rowSet"]
+    stands = leaguestandings.LeagueStandings(timeout=STATS_TIMEOUT, proxy=STATS_PROXY).get_dict()["resultSets"][0]["rowSet"]
     position = 1
     result_str = ""
     
