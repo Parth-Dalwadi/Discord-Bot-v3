@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:   # adds a "Run workflow" button on the Actions tab
+  schedule:
+    # Daily catch-up after the server's 11 AM start: deploys anything pushed
+    # while it was off (4-11 AM ET). If nothing changed, the bot isn't restarted.
+    - cron: "5 11 * * *"
+      timezone: "America/New_York"
 
 permissions:
   contents: read
