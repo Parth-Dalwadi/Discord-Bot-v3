@@ -77,7 +77,30 @@ class Misc(commands.Cog):
   @commands.command()
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def crisis(self, ctx):
-    await ctx.send("https://www.youtube.com/watch?v=ubG3JWeYokI")
+    url = "https://www.youtube.com/watch?v=ubG3JWeYokI"
+    music = self.client.get_cog("Music")
+
+    # You have to be in a voice channel; otherwise just post the link.
+    if ctx.author.voice is None:
+      await ctx.send(url)
+      return
+
+    if ctx.voice_client is None:
+      # CP3 isn't in voice: join, play, and leave once it's done.
+      await ctx.invoke(music.join)
+      if ctx.voice_client is None:
+        return  # $join couldn't connect (e.g. missing permissions) and already said why
+      music.leave_when_done.add(ctx.guild.id)
+    elif ctx.voice_client.channel != ctx.author.voice.channel:
+      # CP3 is busy in a different channel: don't pull it away, just post the link.
+      await ctx.send(url)
+      return
+
+    await ctx.invoke(music.play, url)
+
+    # If $crisis brought CP3 in but the video couldn't start, leave instead of sitting in the channel.
+    if ctx.guild.id in music.leave_when_done and not music.is_playing.get(ctx.guild.id) and ctx.voice_client is not None:
+      await ctx.voice_client.disconnect()
 
 async def setup(client):
   await client.add_cog(Misc(client))

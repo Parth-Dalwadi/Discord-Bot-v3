@@ -42,6 +42,7 @@ class Music(commands.Cog):
         self.client = client
         self.queue = {}
         self.is_playing = {}
+        self.leave_when_done = set()  # servers where CP3 should leave after the last song ($crisis)
         self.FFMPEG_OPTIONS = {
             "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
             "options": "-vn"
@@ -79,6 +80,8 @@ class Music(commands.Cog):
 
                 if member.guild.id in self.thumbnail:
                     del self.thumbnail[member.guild.id]
+
+                self.leave_when_done.discard(member.guild.id)
 
     def has_star(self, title):
         if "*" in title:
@@ -240,6 +243,9 @@ class Music(commands.Cog):
             vc.play(self.ytdlp_source(url, info, fetched_at), after=lambda e: self.play_next(ctx))
         else:
             self.is_playing[ctx.guild.id] = False
+            if ctx.guild.id in self.leave_when_done and ctx.voice_client is not None:
+                # This runs on the audio thread, so hand the disconnect to the bot's event loop.
+                asyncio.run_coroutine_threadsafe(ctx.voice_client.disconnect(), self.client.loop)
 
     @commands.command(aliases=["next"])
     @commands.bot_has_permissions(send_messages=True)
