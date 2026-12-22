@@ -1,9 +1,11 @@
+import asyncio
 import discord
 import json
 import logging
 import calendar
 import nba_api
 from discord.ext import commands
+import requests
 from decimal import Decimal, ROUND_HALF_UP
 from nba_api.live.nba.endpoints import scoreboard
 from nba_api.stats.static import players
@@ -15,6 +17,11 @@ from nba_api.stats.endpoints import teamdetails
 from nba_api.stats.library.parameters import SeasonYear
 
 log = logging.getLogger(__name__)
+
+# stats.nba.com often doesn't answer cloud servers (e.g. AWS) at all, so don't wait
+# the default 30 seconds for it.
+STATS_TIMEOUT = 8
+STATS_UNAVAILABLE = "**NBA stats are unavailable right now. Try again later.**"
 
 class NBA(commands.Cog):
   def __init__(self, client):
@@ -79,7 +86,7 @@ class NBA(commands.Cog):
       return str1
     
     if info == "Home" or info == "Away":
-      stands = leaguestandings.LeagueStandings().get_dict()["resultSets"][0]["rowSet"]
+      stands = leaguestandings.LeagueStandings(timeout=STATS_TIMEOUT).get_dict()["resultSets"][0]["rowSet"]
 
       for stand in stands:
         if id in stand:
@@ -92,7 +99,7 @@ class NBA(commands.Cog):
 
       embed = discord.Embed(title=check_none_team(record), description="***" + self.logos[tricode] + " " + self.name_ends_with_s(team_name) + " " + info + " Record***", color=0x76C4AE)
     else:
-      team = teamdetails.TeamDetails(team_id=id).get_dict()["resultSets"][0]["rowSet"][0]
+      team = teamdetails.TeamDetails(team_id=id, timeout=STATS_TIMEOUT).get_dict()["resultSets"][0]["rowSet"][0]
       embed = discord.Embed(description= self.logos[tricode] + " ***" + self.name_ends_with_s(team_name) + " " + info + "***", color = 0x87CEEB)
       
       if info == "Arena":
@@ -241,7 +248,7 @@ class NBA(commands.Cog):
   def calculate_career_stats(self, player, type):
     player_name = player["full_name"]
     player_id = player["id"]
-    player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id).get_dict()["resultSets"]
+    player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id, timeout=STATS_TIMEOUT).get_dict()["resultSets"]
 
     if type == "seasons" or type == "postseasons":
       def seasons_loop(type):
@@ -360,7 +367,7 @@ class NBA(commands.Cog):
   def get_specific_stats(self, player, type, season):
     player_name = player["full_name"]
     player_id = player["id"]
-    player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id).get_dict()["resultSets"]
+    player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id, timeout=STATS_TIMEOUT).get_dict()["resultSets"]
 
     def get_seasons(type):
       if type == "regular":
@@ -406,8 +413,23 @@ class NBA(commands.Cog):
 
     return "**" + player_name + " did not play in the " + season + " " + err + "**"
 
+  async def run_stats(self, ctx, func, *args):
+    """Runs a stats.nba.com lookup in a background thread, so a slow or blocked request
+    can't freeze the bot. Returns its result, or None after telling the user it failed."""
+    try:
+      return await asyncio.to_thread(func, *args)
+    except requests.exceptions.RequestException as error:  # timed out, refused, etc.
+      log.warning("stats.nba.com request failed in %s: %s", func.__name__, error)
+      await ctx.send(STATS_UNAVAILABLE)
+      return None
+
+  async def leaders_helper(self, ctx, data_header, print_header):
+    embed = await self.run_stats(ctx, self.nba_leaders, data_header, print_header)
+    if embed is not None:
+      await ctx.send(embed=embed)
+
   def nba_leaders(self, data_header, print_header):
-    leaders = alltimeleadersgrids.AllTimeLeadersGrids()
+    leaders = alltimeleadersgrids.AllTimeLeadersGrids(timeout=STATS_TIMEOUT)
     leaders_set = leaders.get_dict()["resultSets"]
     temp = ""
     
@@ -420,7 +442,7 @@ class NBA(commands.Cog):
         return embed
         
   def nba_standings(self, data_conference, header_conference):
-    stands = leaguestandings.LeagueStandings().get_dict()["resultSets"][0]["rowSet"]
+    stands = leaguestandings.LeagueStandings(timeout=STATS_TIMEOUT).get_dict()["resultSets"][0]["rowSet"]
     position = 1
     result_str = ""
     
@@ -487,85 +509,76 @@ class NBA(commands.Cog):
   async def points(self, ctx):
     """Shows the top 10 point leaders in the NBA."""
     
-    embed = self.nba_leaders("PTSLeaders", "Point Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "PTSLeaders", "Point Leaders")
 
   @commands.command()
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def rebounds(self, ctx):
     """Shows the top 10 rebound leaders in the NBA."""
     
-    embed = self.nba_leaders("REBLeaders", "Rebound Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "REBLeaders", "Rebound Leaders")
 
   @commands.command()
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def assists(self, ctx):
     """Shows the top 10 assist leaders in the NBA."""
     
-    embed = self.nba_leaders("ASTLeaders", "Assist Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "ASTLeaders", "Assist Leaders")
 
   @commands.command()
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def blocks(self, ctx):
     """Shows the top 10 block leaders in the NBA."""
     
-    embed = self.nba_leaders("BLKLeaders", "Block Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "BLKLeaders", "Block Leaders")
 
   @commands.command()
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def steals(self, ctx):
     """Shows the top 10 steal leaders in the NBA."""
     
-    embed = self.nba_leaders("STLLeaders", "Steal Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "STLLeaders", "Steal Leaders")
 
   @commands.command(aliases=["tovs"])
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def turnovers(self, ctx):
     """Shows the top 10 turnover leaders in the NBA."""
     
-    embed = self.nba_leaders("TOVLeaders", "Turnover Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "TOVLeaders", "Turnover Leaders")
 
   @commands.command(aliases=["3s"])
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def threes(self, ctx):
     """Shows the top 10 threes made leaders in the NBA."""
     
-    embed = self.nba_leaders("FG3MLeaders", "Three Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "FG3MLeaders", "Three Leaders")
 
   @commands.command(aliases=["orebs"])
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def orebounds(self, ctx):
     """Shows the top 10 offensive rebound leaders in the NBA."""
     
-    embed = self.nba_leaders("OREBLeaders", "Offensive Rebound Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "OREBLeaders", "Offensive Rebound Leaders")
 
   @commands.command(aliases=["drebs"])
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def drebounds(self, ctx):
     """Shows the top 10 defensive rebound leaders in the NBA."""
     
-    embed = self.nba_leaders("DREBLeaders", "Defensive Rebound Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "DREBLeaders", "Defensive Rebound Leaders")
 
   @commands.command(aliases=["fts"])
   @commands.bot_has_permissions(send_messages=True, embed_links=True)
   async def freethrows(self, ctx):
     """Shows the top 10 freethrows made leaders in the NBA."""
     
-    embed = self.nba_leaders("FTMLeaders", "Free Throw Leaders")
-    await ctx.send(embed=embed)
+    await self.leaders_helper(ctx, "FTMLeaders", "Free Throw Leaders")
 
   async def standings_helper(self, ctx, data_header, output_header):
     try:
-      embed = self.nba_standings(data_header, output_header)
-      await ctx.send(embed=embed)
+      embed = await self.run_stats(ctx, self.nba_standings, data_header, output_header)
+      if embed is not None:
+        await ctx.send(embed=embed)
     except Exception:
       log.exception("standings failed for %s", data_header)
       await ctx.send("**No standings to display at the moment.**")
@@ -590,8 +603,9 @@ class NBA(commands.Cog):
       team = self.get_team(input_name)
 
       if team != []:
-          embed = self.team_info(team["id"], team["full_name"], team["abbreviation"], mode)
-          await ctx.send(embed=embed)
+          embed = await self.run_stats(ctx, self.team_info, team["id"], team["full_name"], team["abbreviation"], mode)
+          if embed is not None:
+            await ctx.send(embed=embed)
       else:
         await ctx.send("**Team not found.**")
     else:
@@ -631,7 +645,9 @@ class NBA(commands.Cog):
       player = self.get_player(input_name)
 
       if player != []:
-          embed = self.calculate_career_stats(player, mode)
+          embed = await self.run_stats(ctx, self.calculate_career_stats, player, mode)
+          if embed is None:
+            return
           if isinstance(embed, str):
             await ctx.send(embed)
           else:
@@ -718,7 +734,9 @@ class NBA(commands.Cog):
       player = self.get_player(player)
 
       if player != []:
-        embed = self.get_specific_stats(player, mode, season)
+        embed = await self.run_stats(ctx, self.get_specific_stats, player, mode, season)
+        if embed is None:
+          return
         if isinstance(embed, str):
           await ctx.send(embed)
         else:

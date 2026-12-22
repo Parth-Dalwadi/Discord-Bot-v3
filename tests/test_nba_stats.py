@@ -285,3 +285,26 @@ def test_stats_helper_unknown_player(nba, run_command):
 def test_stats_helper_too_many_words(nba, run_command):
     sent = run_command(nba.stats_helper, ("a", "b", "c", "d", "e", "f"), "regular")
     assert sent == ["**Input only allows for first name, last name, or first name and last name.**"]
+
+
+# ---------- stats.nba.com unreachable (e.g. blocked from a cloud server) ----------
+
+import requests
+
+from src import nba as nba_module
+
+
+@pytest.fixture
+def blocked_stats(monkeypatch):
+    """Makes every stats.nba.com player lookup time out, like it does from AWS."""
+    def timed_out(*args, **kwargs):
+        raise requests.exceptions.ReadTimeout("simulated: stats.nba.com did not answer")
+    monkeypatch.setattr(nba_module.playerprofilev2, "PlayerProfileV2", timed_out)
+
+
+def test_career_stats_reply_unavailable_when_stats_site_is_blocked(nba, run_command, blocked_stats):
+    assert run_command(nba.stats_helper, ("tim", "duncan"), "regular") == [nba_module.STATS_UNAVAILABLE]
+
+
+def test_season_stats_reply_unavailable_when_stats_site_is_blocked(nba, run_command, blocked_stats):
+    assert run_command(nba.sstats_helper, ("tim", "duncan", "2002"), "regular") == [nba_module.STATS_UNAVAILABLE]
