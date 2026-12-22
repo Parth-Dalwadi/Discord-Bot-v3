@@ -4,12 +4,13 @@ services:
     restart: unless-stopped
     init: true
     env_file: .env
+    environment:
+      YTDLP_COOKIES: /app/cookies.txt
     volumes:
       - botdata:/app/data
-      # If YouTube asks the server to sign in, export cookies from a throwaway
-      # account, save them as ./cookies.txt, uncomment this line, and set
-      # YTDLP_COOKIES=/app/cookies.txt in .env. Must be writable.
-      # - ./cookies.txt:/app/cookies.txt
+      # YouTube cookies, so $play isn't blocked as a bot. cookies.txt is not in git:
+      # copy it next to this file by hand on each machine. Must be writable.
+      - ./cookies.txt:/app/cookies.txt
 
 volumes:
   botdata:
