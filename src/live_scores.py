@@ -1,10 +1,9 @@
 """Live NBA scores: one scoreboard message per server, kept up to date during games.
 
-An admin types $livescores in the channel they want. A background loop fetches NBA's live
-scoreboard (cdn.nba.com, so no proxy needed) every 30 seconds while a game is on, and makes
-no calls otherwise: between games it sleeps until 10 minutes before the next tip-off, and
-after the last game it sleeps until the next day's games appear. It edits each server's
-message only when something changed. Each new game day gets a new message, so earlier
+An admin types $livescores in the channel they want. A background loop checks NBA's live
+scoreboard (cdn.nba.com, so no proxy needed) every 30 seconds while a game is live and every
+5 minutes otherwise, for as long as the bot is on. It edits each server's message only when
+something changed. Each new game day gets a new message, so earlier
 days' final scores stay in the channel.
 """
 import asyncio
@@ -19,13 +18,9 @@ from db_store import db
 
 log = logging.getLogger(__name__)
 
-LIVE_INTERVAL = 30       # seconds between checks while a game is on (or about to start)
+LIVE_INTERVAL = 30       # seconds between checks while a game is live
+IDLE_INTERVAL = 5 * 60   # seconds between checks otherwise
 ERROR_INTERVAL = 60      # seconds to wait after a failed check
-STARTING_SOON = datetime.timedelta(minutes=10)  # start checking this long before tip-off
-GIVE_UP_AFTER = datetime.timedelta(hours=3)     # a "scheduled" game this late was postponed: ignore it
-NEW_DAY_UTC = datetime.time(17, 5)  # the feed switches to the next day's games at noon ET;
-                                    # 17:05 UTC is after that in both EST and EDT
-FEED_NOT_UPDATED_RETRY = 30 * 60    # if it hasn't switched yet, look again in 30 minutes
 LIVE, FINAL = 2, 3       # nba_api's gameStatus: 1 = scheduled, 2 = in progress, 3 = final
 
 
@@ -41,33 +36,9 @@ def snapshot(games):
            g["homeTeam"]["score"], g["seriesText"]) for g in games]
 
 
-def seconds_until_next_check(games, now):
-  """How long to wait before checking again, or None if today's games are all done.
-
-  No calls between games: every 30 seconds while a game is on, otherwise sleep until
-  10 minutes before the next tip-off."""
-  next_tip_off = None
-  for game in games:
-    if game["gameStatus"] == LIVE:
-      return LIVE_INTERVAL
-    if game["gameStatus"] < FINAL:
-      tip_off = datetime.datetime.fromisoformat(game["gameTimeUTC"].replace("Z", "+00:00"))
-      if now - tip_off > GIVE_UP_AFTER:
-        continue               # hours past its start time and still not started: postponed
-      if next_tip_off is None or tip_off < next_tip_off:
-        next_tip_off = tip_off
-  if next_tip_off is None:
-    return None                # every game is final (or there were none)
-  # Within 10 minutes of tip-off, or a game that's late to start: check every 30 s.
-  return max(LIVE_INTERVAL, (next_tip_off - STARTING_SOON - now).total_seconds())
-
-
-def seconds_until_new_day(now):
-  """Seconds until the feed shows the next day's games (17:05 UTC)."""
-  target = datetime.datetime.combine(now.date(), NEW_DAY_UTC, tzinfo=datetime.timezone.utc)
-  if target <= now:
-    target += datetime.timedelta(days=1)
-  return (target - now).total_seconds()
+def next_interval(games):
+  """30 seconds while any game is live, 5 minutes otherwise."""
+  return LIVE_INTERVAL if any(game["gameStatus"] == LIVE for game in games) else IDLE_INTERVAL
 
 
 def readable_date(date):
@@ -82,7 +53,6 @@ class LiveScores(commands.Cog):
     self.shown = {}                 # server id -> snapshot last shown there (in memory only)
     self.lock = asyncio.Lock()      # one check at a time
     self.wake_up = asyncio.Event()  # set by $livescores to check right away instead of sleeping
-    self.finished_date = None       # the feed date whose games were all done at the last check
     self.loop_task = None
     if "live_scores" not in db.keys():
       db["live_scores"] = {}        # server id -> {"channel": id, "message": id, "date": "2026-12-25"}
@@ -100,7 +70,7 @@ class LiveScores(commands.Cog):
 
   #-----Background loop
   async def run_loop(self):
-    """Checks scores only when needed and sleeps in between. Started by on_ready."""
+    """Checks scores every 30 s while a game is live, every 5 min otherwise. Started by on_ready."""
     while True:
       self.wake_up.clear()
       try:
@@ -109,17 +79,17 @@ class LiveScores(commands.Cog):
         log.exception("Live scores check failed; trying again in %s s", ERROR_INTERVAL)
         delay = ERROR_INTERVAL
       try:
-        # Sleep for `delay` seconds (None = until woken), or until $livescores wakes us.
+        # Sleep for `delay` seconds, or until $livescores wakes us to check right away.
         await asyncio.wait_for(self.wake_up.wait(), timeout=delay)
       except asyncio.TimeoutError:
         pass
 
   async def update_all(self):
     """One check: fetch the scoreboard once, then post or edit each server's message.
-    Returns how many seconds to sleep before the next check (None = until woken)."""
+    Returns how many seconds to sleep before the next check."""
     async with self.lock:
       if not db["live_scores"]:
-        return None              # nobody has live scores on: no calls until $livescores
+        return IDLE_INTERVAL     # nobody has live scores on: skip the fetch, look again in 5 min
       date, games = await asyncio.to_thread(fetch_scoreboard)
 
       if games:
@@ -133,15 +103,7 @@ class LiveScores(commands.Cog):
           if await self.update_guild(guild_id, entry, date, embed, new_day):
             self.shown[guild_id] = current
 
-      now = discord.utils.utcnow()
-      delay = seconds_until_next_check(games, now)
-      if delay is not None:
-        return delay
-      # Today's games are done (or there are none): sleep until the next day's games appear.
-      if date == self.finished_date:
-        return FEED_NOT_UPDATED_RETRY   # the feed hasn't switched days yet
-      self.finished_date = date
-      return seconds_until_new_day(now)
+      return next_interval(games)
 
   async def update_guild(self, guild_id, entry, date, embed, new_day):
     """Posts or edits one server's scoreboard. Returns True if the server now shows it."""

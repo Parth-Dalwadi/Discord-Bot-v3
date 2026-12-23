@@ -1,7 +1,7 @@
 """Tests for src/live_scores.py: the live NBA scoreboard that updates itself during games.
 
-NBA's feed, Discord channels and messages are all fakes, so these run offline. Time is
-pinned with a fake clock, so "10 minutes before tip-off" etc. can be tested without waiting.
+NBA's feed, Discord channels and messages are all fakes, so these run offline. The clock
+is pinned too, so the scoreboard's "last updated" time is the same in every run.
 """
 import asyncio
 import datetime
@@ -131,42 +131,16 @@ def check(cog):
     return asyncio.run(cog.update_all())
 
 
-# ---------- when to check next (no calls unless something can change) ----------
+# ---------- how often it checks: 30 s while a game is live, 5 min otherwise ----------
 
-def test_checks_every_30_seconds_while_a_game_is_on():
-    assert live_scores.seconds_until_next_check([game(3), game(2)], NOW) == 30
-
-
-def test_sleeps_until_10_minutes_before_the_next_tip_off():
-    # 3 PM ET now, tip-off 7 PM ET (00:00 UTC the next day): sleep until 6:50 PM ET, 3 h 50 min.
-    seconds = live_scores.seconds_until_next_check([game(1, tip_off=at(0, day=26))], NOW)
-    assert seconds == 3 * 3600 + 50 * 60
+def test_checks_every_30_seconds_while_a_game_is_live():
+    assert live_scores.next_interval([game(3), game(2), game(1)]) == 30
 
 
-def test_picks_the_earliest_upcoming_tip_off():
-    games = [game(3), game(1, tip_off=at(23, 30)), game(1, tip_off=at(22, 0))]
-    assert live_scores.seconds_until_next_check(games, NOW) == (at(21, 50) - NOW).total_seconds()
-
-
-@pytest.mark.parametrize("tip_off", [at(20, 5), at(19, 0)], ids=["starts in 5 min", "late to start"])
-def test_checks_every_30_seconds_near_or_past_tip_off(tip_off):
-    assert live_scores.seconds_until_next_check([game(1, tip_off=tip_off)], NOW) == 30
-
-
-def test_a_postponed_game_is_ignored():
-    # Still "scheduled" 4 hours after its tip-off time: don't check every 30 s all night.
-    assert live_scores.seconds_until_next_check([game(1, tip_off=at(16)), game(3)], NOW) is None
-
-
-@pytest.mark.parametrize("games", [[], [game(3), game(3)]], ids=["no games", "all final"])
-def test_done_for_the_day(games):
-    assert live_scores.seconds_until_next_check(games, NOW) is None
-
-
-@pytest.mark.parametrize("now, wake", [(at(6), at(17, 5)), (at(18), at(17, 5, day=26))],
-                         ids=["after the last game (1 AM ET)", "after today's switch"])
-def test_sleeps_until_the_feed_shows_the_next_day(now, wake):
-    assert live_scores.seconds_until_new_day(now) == (wake - now).total_seconds()
+@pytest.mark.parametrize("games", [[], [game(1), game(1)], [game(3), game(3)], [game(1), game(3)]],
+                         ids=["no games", "only scheduled", "only final", "scheduled and final"])
+def test_checks_every_5_minutes_when_no_game_is_live(games):
+    assert live_scores.next_interval(games) == 5 * 60
 
 
 def test_readable_date():
@@ -186,7 +160,7 @@ def test_fetch_scoreboard_reads_nba_feed(monkeypatch):
 
 def test_no_call_at_all_when_no_server_has_live_scores_on(setup):
     setup.feed.games = [game(2)]
-    assert check(setup.cog) is None          # sleep until $livescores wakes it
+    assert check(setup.cog) == 5 * 60        # look again in 5 minutes
     assert setup.feed.calls == 0
 
 
@@ -198,18 +172,21 @@ def test_one_fetch_serves_every_server(setup):
     assert len(first.sent) == 1 and len(second.sent) == 1
 
 
-def test_no_games_today_posts_nothing_and_sleeps_until_the_next_day(setup):
+def test_no_games_today_posts_nothing_and_checks_again_in_5_minutes(setup):
     channel = setup.add_server()
-    assert check(setup.cog) == live_scores.seconds_until_new_day(NOW)
+    assert check(setup.cog) == 5 * 60
     assert channel.sent == []
 
 
-def test_after_the_last_game_it_waits_for_the_next_day_then_retries_until_it_appears(setup):
-    setup.add_server()
-    setup.feed.games = [game(3)]
-    assert check(setup.cog) == live_scores.seconds_until_new_day(NOW)
-    # Woke up, but the feed still shows the same (finished) day: look again in 30 minutes.
-    assert check(setup.cog) == live_scores.FEED_NOT_UPDATED_RETRY
+def test_new_days_games_are_picked_up_whenever_the_feed_shows_them(setup):
+    # e.g. bot started at 9 AM: the feed still shows yesterday (no games), then switches.
+    channel = setup.add_server()
+    setup.feed.date, setup.feed.games = "2026-12-24", []
+    check(setup.cog)
+    assert channel.sent == []
+    setup.feed.date, setup.feed.games = "2026-12-25", [game(2, away_score=3)]
+    assert check(setup.cog) == 30
+    assert len(channel.sent) == 1
 
 
 # ---------- posting and editing ----------
