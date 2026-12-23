@@ -9,7 +9,6 @@ import types
 
 import discord
 import pytest
-from discord.ext import commands
 
 from db_store import db
 from src import live_scores
@@ -380,24 +379,16 @@ def test_turning_live_scores_on_wakes_the_loop(setup):
 # ---------- the $livescores command ----------
 
 @pytest.fixture
-def command(setup, monkeypatch):
-    """Runs $livescores as an admin (or not) and returns what it replied."""
-    channels = {"#nba-scores": FakeChannel(700), "#no-perms": FakeChannel(800, can_post=False)}
-
-    class Converter:
-        async def convert(self, ctx, text):
-            if text not in channels:
-                raise commands.BadArgument(text)
-            return channels[text]
-    monkeypatch.setattr(commands, "TextChannelConverter", Converter)
-
-    def run(*args, admin=True):
+def command(setup):
+    """Runs $livescores in a channel (id 700 by default), as an admin or not; returns the replies."""
+    def run(*args, admin=True, channel=None):
+        channel = channel or FakeChannel(700)
         sent = []
 
         async def send(content):
             sent.append(content)
         ctx = types.SimpleNamespace(
-            guild=types.SimpleNamespace(id=1, me=None), prefix="$", send=send,
+            guild=types.SimpleNamespace(id=1, me=None), channel=channel, prefix="$", send=send,
             message=types.SimpleNamespace(author=types.SimpleNamespace(
                 guild_permissions=types.SimpleNamespace(administrator=admin))))
         asyncio.run(setup.cog.livescores.callback(setup.cog, ctx, *args))
@@ -405,14 +396,21 @@ def command(setup, monkeypatch):
     return run
 
 
-def test_command_shows_the_setting(setup, command):
-    assert command() == ["**Live scores are off. An admin can turn them on with `$livescores #channel`.**"]
+def test_admin_turns_live_scores_on_in_this_channel_and_the_loop_wakes(setup, command):
+    assert command() == ["**Live scores turned on in this channel.**"]
+    assert db["live_scores"]["1"] == {"channel": 700, "message": None, "date": None}
+    assert setup.cog.wake_up.is_set()
+
+
+def test_already_on_in_this_channel(setup, command):
+    setup.add_server("1", 700)
+    assert command() == ["**Live scores are already on in this channel.**"]
+    assert not setup.cog.wake_up.is_set()
+
+
+def test_moves_to_this_channel(setup, command):
     setup.add_server("1", 500)
-    assert command() == ["**Live scores are on in <#500>. An admin can turn them off with `$livescores off`.**"]
-
-
-def test_admin_turns_live_scores_on_and_the_loop_wakes(setup, command):
-    assert command("#nba-scores") == ["**Live scores turned on in <#700>.**"]
+    assert command() == ["**Live scores moved to this channel.**"]
     assert db["live_scores"]["1"] == {"channel": 700, "message": None, "date": None}
     assert setup.cog.wake_up.is_set()
 
@@ -424,20 +422,21 @@ def test_admin_turns_live_scores_off(setup, command):
     assert command("OFF") == ["**Live scores are already off.**"]
 
 
-@pytest.mark.parametrize("args, reply", [
-    (("#nba-scores",), "**Only admins can change live scores.**"),
-    (("off",), "**Only admins can change live scores.**"),
-])
-def test_non_admins_cant_change_it(setup, command, args, reply):
-    assert command(*args, admin=False) == [reply]
+def test_other_text_shows_how_to_use_it(setup, command):
+    assert command("#nba-scores") == ["**Use `$livescores` in the channel you want them in, "
+                                      "or `$livescores off` to turn them off.**"]
     assert db["live_scores"] == {}
 
 
-def test_unknown_channel(command):
-    assert command("#nope") == ["**Couldn't find that channel. Mention it like #nba-scores.**"]
-    assert db["live_scores"] == {}
+@pytest.mark.parametrize("args", [(), ("off",), ("whatever",)], ids=["on", "off", "other"])
+def test_non_admins_cant_use_it(setup, command, args):
+    setup.add_server("1", 500)
+    assert command(*args, admin=False) == ["**Only admins can turn live scores on or off.**"]
+    assert db["live_scores"]["1"]["channel"] == 500        # unchanged
+    assert not setup.cog.wake_up.is_set()
 
 
-def test_channel_where_cp3_cant_post(command):
-    assert command("#no-perms") == ["**CP3 needs to view, send messages and embed links in <#800>.**"]
+def test_channel_without_embed_links(setup, command):
+    reply = command(channel=FakeChannel(800, can_post=False))
+    assert reply == ["**CP3 needs the Embed Links permission in this channel to show live scores.**"]
     assert db["live_scores"] == {}

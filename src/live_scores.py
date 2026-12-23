@@ -1,6 +1,6 @@
 """Live NBA scores: one scoreboard message per server, kept up to date during games.
 
-An admin picks a channel with $livescores #channel. A background loop fetches NBA's live
+An admin types $livescores in the channel they want. A background loop fetches NBA's live
 scoreboard (cdn.nba.com, so no proxy needed) every 30 seconds while a game is on, and makes
 no calls otherwise: between games it sleeps until 10 minutes before the next tip-off, and
 after the last game it sleeps until the next day's games appear. It edits each server's
@@ -174,7 +174,7 @@ class LiveScores(commands.Cog):
   def build_embed(self, date, games):
     """Same look as $games, plus the top scorers of finished games."""
     embed = self.client.get_cog("NBA").nba_games(readable_date(date), games)
-    embed.title = "**Live NBA Scores: " + readable_date(date) + "**"
+    embed.title = "**Live NBA Scores on " + readable_date(date) + ":**"
     for game in games:
       if game["gameStatus"] != FINAL:
         continue
@@ -187,53 +187,44 @@ class LiveScores(commands.Cog):
       if lines:
         name = game["awayTeam"]["teamTricode"] + " @ " + game["homeTeam"]["teamTricode"] + " top scorers"
         embed.add_field(name=name, value="\n".join(lines), inline=False)
-    embed.set_footer(text="Updates automatically during games. Last updated")
+    embed.set_footer(text="Updates live during games. Last updated")
     embed.timestamp = discord.utils.utcnow()   # Discord shows this in each reader's own time zone
     return embed
 
   #-----Command
   @commands.command(aliases=["live"])
   @commands.bot_has_permissions(send_messages=True)
-  async def livescores(self, ctx, target=None):
-    """$livescores shows the setting. Admins: $livescores #channel turns live scores on, $livescores off turns them off."""
+  async def livescores(self, ctx, setting=None):
+    """Admins only. $livescores turns live scores on in this channel; $livescores off turns them off."""
+    if not ctx.message.author.guild_permissions.administrator:
+      await ctx.send("**Only admins can turn live scores on or off.**")
+      return
+
     guild_id = str(ctx.guild.id)
     current = db["live_scores"].get(guild_id)
 
-    if target is None:
-      if current:
-        await ctx.send(f"**Live scores are on in <#{current['channel']}>. "
-                       f"An admin can turn them off with `{ctx.prefix}livescores off`.**")
-      else:
-        await ctx.send(f"**Live scores are off. An admin can turn them on with `{ctx.prefix}livescores #channel`.**")
-      return
-
-    if not ctx.message.author.guild_permissions.administrator:
-      await ctx.send("**Only admins can change live scores.**")
-      return
-
-    if target.lower() == "off":
-      if current:
+    if setting is not None:
+      if setting.lower() != "off":
+        await ctx.send(f"**Use `{ctx.prefix}livescores` in the channel you want them in, "
+                       f"or `{ctx.prefix}livescores off` to turn them off.**")
+      elif current:
         self.turn_off(guild_id)
         await ctx.send("**Live scores turned off.**")
       else:
         await ctx.send("**Live scores are already off.**")
       return
 
-    try:
-      channel = await commands.TextChannelConverter().convert(ctx, target)
-    except commands.BadArgument:
-      await ctx.send("**Couldn't find that channel. Mention it like #nba-scores.**")
+    if current and current["channel"] == ctx.channel.id:
+      await ctx.send("**Live scores are already on in this channel.**")
       return
-    perms = channel.permissions_for(ctx.guild.me)
-    if not (perms.view_channel and perms.send_messages and perms.embed_links):
-      await ctx.send(f"**CP3 needs to view, send messages and embed links in {channel.mention}.**")
+    if not ctx.channel.permissions_for(ctx.guild.me).embed_links:
+      await ctx.send("**CP3 needs the Embed Links permission in this channel to show live scores.**")
       return
 
-    db["live_scores"][guild_id] = {"channel": channel.id, "message": None, "date": None}
+    db["live_scores"][guild_id] = {"channel": ctx.channel.id, "message": None, "date": None}
     self.shown.pop(guild_id, None)
-    await ctx.send(f"**Live scores turned on in {channel.mention}.**")
+    await ctx.send("**Live scores moved to this channel.**" if current else "**Live scores turned on in this channel.**")
     self.wake_up.set()           # check now, instead of waiting for the next planned check
-
 
 async def setup(client):
   await client.add_cog(LiveScores(client))
