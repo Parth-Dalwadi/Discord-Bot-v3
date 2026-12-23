@@ -74,10 +74,9 @@ class Misc(commands.Cog):
     file = discord.File("resources/sega-math.png", filename="sega-math.png")
     await ctx.send(file = file)
 
-  @commands.command()
-  @commands.bot_has_permissions(send_messages=True, embed_links=True)
-  async def crisis(self, ctx):
-    url = "https://www.youtube.com/watch?v=ubG3JWeYokI"
+  async def play_clip(self, ctx, url):
+    """Join your voice channel (if CP3 isn't in one), play `url`, and leave afterwards if this brought CP3 in.
+    If you're not in voice, or CP3 is busy in another channel, just posts the link."""
     music = self.client.get_cog("Music")
 
     # You have to be in a voice channel; otherwise just post the link.
@@ -98,9 +97,19 @@ class Misc(commands.Cog):
 
     await ctx.invoke(music.play, url)
 
-    # If $crisis brought CP3 in but the video couldn't start, leave instead of sitting in the channel.
+    # If this brought CP3 in but the video couldn't start, leave instead of sitting in the channel.
     if ctx.guild.id in music.leave_when_done and not music.is_playing.get(ctx.guild.id) and ctx.voice_client is not None:
       await ctx.voice_client.disconnect()
+
+  @commands.command()
+  @commands.bot_has_permissions(send_messages=True, embed_links=True)
+  async def crisis(self, ctx):
+    await self.play_clip(ctx, "https://www.youtube.com/watch?v=ubG3JWeYokI")
+
+  @commands.command()
+  @commands.bot_has_permissions(send_messages=True, embed_links=True)
+  async def stepaside(self, ctx):
+    await self.play_clip(ctx, "https://www.youtube.com/watch?v=r5X2Qb4vbk8")
 
 async def setup(client):
   await client.add_cog(Misc(client))
