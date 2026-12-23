@@ -5,9 +5,18 @@ so the tests are fast, give the same result every run, and never touch the
 network. tests/record_fixtures.py refreshes those files.
 """
 import asyncio
+import atexit
 import json
 import os
 import re
+import shutil
+import tempfile
+
+# Point the bot's database at a throwaway file BEFORE anything imports db_store (main.py
+# does), so the tests can never read or change the real data/db.json.
+_test_db_dir = tempfile.mkdtemp(prefix="cp3-test-db-")
+os.environ["DB_PATH"] = os.path.join(_test_db_dir, "db.json")
+atexit.register(shutil.rmtree, _test_db_dir, ignore_errors=True)
 
 import pytest
 import requests

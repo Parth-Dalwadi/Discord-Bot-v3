@@ -291,9 +291,9 @@ class Music(commands.Cog):
                         ctx.voice_client.stop()
                         await ctx.send("**Song has been skipped.**")
                     else:
-                        await ctx.send("**Can't skip a song if you're not in the same voice channel.")
+                        await ctx.send("**Can't skip a song if you're not in the same voice channel.**")
                 else:
-                    await ctx.send("**Can't skip a song if you're not in the same voice channel.")
+                    await ctx.send("**Can't skip a song if you're not in the same voice channel.**")
             else:
                 await ctx.send("**No songs in queue.**")
         else:

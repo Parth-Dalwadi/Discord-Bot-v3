@@ -168,4 +168,7 @@ async def on_message(message):
 
   await client.process_commands(message)
 
-asyncio.run(main())
+# Only start the bot when this file is run directly (python main.py, which is what Docker does),
+# not when a test imports it.
+if __name__ == "__main__":
+  asyncio.run(main())
