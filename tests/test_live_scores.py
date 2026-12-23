@@ -222,7 +222,7 @@ def test_first_check_posts_the_scoreboard_and_remembers_it(setup):
     assert db["live_scores"]["1"]["message"] == message_id
     assert db["live_scores"]["1"]["date"] == "2026-12-25"
     embed = channel.messages[message_id]
-    assert embed.title == "**Live NBA Scores: December 25, 2026**"
+    assert embed.title == "**Live NBA Scores on December 25, 2026:**"
     assert "BOS 50 - 48 LAL" in embed.description
 
 
