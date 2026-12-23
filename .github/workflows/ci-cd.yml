@@ -6,9 +6,9 @@ on:
   pull_request:
   workflow_dispatch:   # adds a "Run workflow" button on the Actions tab
   schedule:
-    # Daily catch-up after the server's 11 AM start: deploys anything pushed
-    # while it was off (4-11 AM ET). If nothing changed, the bot isn't restarted.
-    - cron: "5 11 * * *"
+    # Daily catch-up after the server's 1 PM start: deploys anything pushed
+    # while it was off (3 AM-1 PM ET). If nothing changed, the bot isn't restarted.
+    - cron: "5 13 * * *"
       timezone: "America/New_York"
 
 permissions:
@@ -61,7 +61,7 @@ jobs:
             --query 'Reservations[0].Instances[0].State.Name' --output text)
           echo "state=$state" >> "$GITHUB_OUTPUT"
           if [ "$state" != "running" ]; then
-            echo "::warning::Server is $state (probably the nightly 4-11 AM ET stop), so nothing was deployed. Use 'Run workflow' on the Actions tab once it's back up."
+            echo "::warning::Server is $state (probably the nightly 3 AM-1 PM ET stop), so nothing was deployed. Use 'Run workflow' on the Actions tab once it's back up."
           fi
 
       - name: Deploy

@@ -116,15 +116,15 @@ One-time AWS setup:
 3. **Deploy role:** IAM role with Web identity trust for that provider, limited to this repo and the `main` branch. Check the trust policy's `sub` afterwards: GitHub now sends `repo:<owner>@<owner-id>/<repo>@<repo-id>:ref:refs/heads/main` (with numeric IDs), but the console wizard writes the older `repo:<owner>/<repo>:ref:refs/heads/main`, which fails with "Not authorized to perform sts:AssumeRoleWithWebIdentity". CloudTrail's `AssumeRoleWithWebIdentity` events show the exact value GitHub sent. Inline policy allowing only `ec2:DescribeInstances`, `ssm:SendCommand` on this instance and the `AWS-RunShellScript` document, and `ssm:GetCommandInvocation` / `ssm:ListCommandInvocations`. It can't start, stop or delete anything.
 4. **GitHub secrets** (repo → Settings → Secrets and variables → Actions): `AWS_DEPLOY_ROLE_ARN` (the deploy role's ARN) and `BOT_INSTANCE_ID`.
 
-The workflow also runs every day at 11:05 AM ET, just after the server starts. If the server was off when you pushed (the nightly schedule in section 9 stops it from 4 to 11 AM ET), that push's deploy is skipped with a warning, and the 11:05 run deploys it. If nothing changed, the 11:05 run doesn't restart the bot. **Run workflow** on the Actions tab deploys by hand at any time.
+The workflow also runs every day at 1:05 PM ET, just after the server starts. If the server was off when you pushed (the nightly schedule in section 9 stops it from 3 AM to 1 PM ET), that push's deploy is skipped with a warning, and the 1:05 run deploys it. If nothing changed, the 1:05 run doesn't restart the bot. **Run workflow** on the Actions tab deploys by hand at any time.
 
 `scripts/deploy.sh` compares the image's contents (layers and settings), not its ID: with Docker's containerd image store, every build gets a new ID even when nothing changed.
 
 ## 9. Nightly stop/start (optional, saves money)
 
-The bot is rarely used overnight, so EventBridge Scheduler stops the instance at 4 AM and starts it at 11 AM (America/New_York). That cuts about 30% off the EC2 and public IP cost. The bot comes back by itself after the start (Docker starts on boot and `restart: unless-stopped` starts the bot) in about 35 seconds.
+The bot is rarely used overnight, so EventBridge Scheduler stops the instance at 3 AM and starts it at 1 PM (America/New_York). That cuts about 40% off the EC2 and public IP cost. The bot comes back by itself after the start (Docker starts on boot and `restart: unless-stopped` starts the bot) in about 35 seconds.
 
-- Two recurring schedules, `cron(0 4 * * ? *)` with target EC2 StopInstances and `cron(0 11 * * ? *)` with StartInstances, flexible time window off.
+- Two recurring schedules, `cron(0 3 * * ? *)` with target EC2 StopInstances and `cron(0 13 * * ? *)` with StartInstances, flexible time window off.
 - An IAM role trusted by `scheduler.amazonaws.com`, allowed only `ec2:StartInstances` and `ec2:StopInstances` on this one instance.
 - The public IP changes on every start (see section 2). Deploys don't care, because SSM finds the server by instance ID.
 - To test without waiting, create one-time `at(...)` schedules with "Action after completion" set to DELETE.
