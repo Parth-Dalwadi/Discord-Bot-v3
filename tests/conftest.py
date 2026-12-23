@@ -21,6 +21,8 @@ atexit.register(shutil.rmtree, _test_db_dir, ignore_errors=True)
 import pytest
 import requests
 
+from discord_fakes import FakeTyping
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURE_DIR = os.path.join(ROOT, "tests", "fixtures")
 
@@ -67,6 +69,11 @@ class FakeContext:
 
     def __init__(self):
         self.sent = []
+        self.typing_log = []
+        self.typing_fails = False
+
+    def typing(self):
+        return FakeTyping(self)
 
     async def send(self, content=None, embed=None):
         self.sent.append(embed if embed is not None else content)

@@ -104,6 +104,23 @@ class FakeClient:
         return next(cog for cog in self.cogs if any(command is c for c in cog.get_commands()))
 
 
+class FakeTyping:
+    """What ctx.typing() returns: records "start"/"stop" in ctx.typing_log instead of
+    showing "CP3 is typing..." in Discord. With ctx.typing_fails set, starting it raises,
+    like Discord refusing the request."""
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    async def __aenter__(self):
+        if self.ctx.typing_fails:
+            raise RuntimeError("simulated: Discord refused the typing request")
+        self.ctx.typing_log.append("start")
+
+    async def __aexit__(self, *exc_info):
+        self.ctx.typing_log.append("stop")
+
+
 class FakeContext:
     """A command's context: who ran it, where, and everything the bot sent back."""
 
@@ -115,6 +132,11 @@ class FakeContext:
         self.message = types.SimpleNamespace(
             author=types.SimpleNamespace(guild_permissions=types.SimpleNamespace(administrator=admin)))
         self.sent = []
+        self.typing_log = []
+        self.typing_fails = False
+
+    def typing(self):
+        return FakeTyping(self)
 
     @property
     def voice_client(self):

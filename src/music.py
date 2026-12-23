@@ -10,6 +10,7 @@ import time
 import nacl
 from discord.ext import commands
 import yt_dlp as youtube_dl
+from src.discord_helpers import typing_indicator
 
 log = logging.getLogger(__name__)
 
@@ -167,7 +168,8 @@ class Music(commands.Cog):
             if is_admin == True or ctx.author.voice is not None:
                 if is_admin == True or ctx.voice_client.channel == ctx.author.voice.channel:
                     try:
-                        info = await asyncio.to_thread(self.lookup, url)  # the bot keeps running meanwhile
+                        async with typing_indicator(ctx):  # "CP3 is typing..." while we search YouTube
+                            info = await asyncio.to_thread(self.lookup, url)  # the bot keeps running meanwhile
                         fetched_at = time.time()
 
                         # The bot may have been disconnected (or moved) during the lookup.

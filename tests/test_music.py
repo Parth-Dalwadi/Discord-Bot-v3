@@ -395,6 +395,42 @@ def test_admin_can_play_from_another_channel(playable):
     assert len(s.guild.voice_client.played) == 1
 
 
+def test_typing_shows_during_the_youtube_lookup(playable):
+    holder = {}
+    seen = []
+    def watching_lookup(url):
+        seen.append(list(holder["s"].ctx.typing_log))
+        return found()
+    s, _ = playable(lookup=watching_lookup, playing=False)
+    holder["s"] = s
+    call(s.music, "play", s.ctx, "x")
+    assert seen == [["start"]]                    # on while searching YouTube
+    assert s.ctx.typing_log == ["start", "stop"]  # off before the song is announced
+
+
+def test_typing_turns_off_when_the_video_cant_be_found(playable):
+    def broken(url):
+        raise Exception("Sign in to confirm you're not a bot")
+    s, _ = playable(lookup=broken, playing=False)
+    call(s.music, "play", s.ctx, "x")
+    assert s.ctx.typing_log == ["start", "stop"]
+
+
+@pytest.mark.parametrize("kwargs", [dict(bot_in_voice=False), dict(user="none", playing=False),
+                                    dict(user="other", playing=False)])
+def test_no_typing_when_play_is_refused(playable, kwargs):
+    s, _ = playable(**kwargs)
+    call(s.music, "play", s.ctx, "x")
+    assert s.ctx.typing_log == []
+
+
+def test_play_still_works_when_discord_refuses_typing(playable):
+    s, _ = playable(playing=False)
+    s.ctx.typing_fails = True
+    call(s.music, "play", s.ctx, "x")
+    assert len(s.guild.voice_client.played) == 1
+
+
 # --------------------------------------------------------------------------
 # play_next: what happens when a song ends
 # --------------------------------------------------------------------------

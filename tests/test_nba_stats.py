@@ -308,3 +308,49 @@ def test_career_stats_reply_unavailable_when_stats_site_is_blocked(nba, run_comm
 
 def test_season_stats_reply_unavailable_when_stats_site_is_blocked(nba, run_command, blocked_stats):
     assert run_command(nba.sstats_helper, ("tim", "duncan", "2002"), "regular") == [nba_module.STATS_UNAVAILABLE]
+
+
+# ---------- "CP3 is typing..." while waiting on stats.nba.com ----------
+
+import asyncio
+
+from conftest import FakeContext, SavedPlayerProfile
+
+
+def run_with_ctx(helper, *args, typing_fails=False):
+    ctx = FakeContext()
+    ctx.typing_fails = typing_fails
+    asyncio.run(helper(ctx, *args))
+    return ctx
+
+
+def test_typing_shows_during_the_stats_download(nba, monkeypatch):
+    seen = []
+    ctx_holder = {}
+    def watching_profile(player_id, **kwargs):
+        seen.append(list(ctx_holder["ctx"].typing_log))
+        return SavedPlayerProfile(player_id, **kwargs)
+    monkeypatch.setattr(nba_module.playerprofilev2, "PlayerProfileV2", watching_profile)
+
+    ctx = FakeContext()
+    ctx_holder["ctx"] = ctx
+    asyncio.run(nba.stats_helper(ctx, ("tim", "duncan"), "regular"))
+    assert seen == [["start"]]                    # on while downloading
+    assert ctx.typing_log == ["start", "stop"]    # off before the reply
+    assert len(ctx.sent) == 1 and not isinstance(ctx.sent[0], str)
+
+
+def test_typing_turns_off_when_the_stats_site_fails(nba, blocked_stats):
+    ctx = run_with_ctx(nba.stats_helper, ("tim", "duncan"), "regular")
+    assert ctx.sent == [nba_module.STATS_UNAVAILABLE]
+    assert ctx.typing_log == ["start", "stop"]
+
+
+def test_no_typing_for_an_unknown_player(nba):
+    ctx = run_with_ctx(nba.stats_helper, ("zzqx", "notaplayer"), "regular")
+    assert ctx.typing_log == []                   # answered instantly, nothing downloaded
+
+
+def test_stats_still_sent_when_discord_refuses_typing(nba):
+    ctx = run_with_ctx(nba.stats_helper, ("tim", "duncan"), "regular", typing_fails=True)
+    assert len(ctx.sent) == 1 and not isinstance(ctx.sent[0], str)

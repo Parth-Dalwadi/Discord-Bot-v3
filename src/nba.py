@@ -16,6 +16,7 @@ from nba_api.stats.endpoints import leaguestandings
 from nba_api.stats.endpoints import playerprofilev2
 from nba_api.stats.endpoints import teamdetails
 from nba_api.stats.library.parameters import SeasonYear
+from src.discord_helpers import typing_indicator
 
 log = logging.getLogger(__name__)
 
@@ -421,7 +422,8 @@ class NBA(commands.Cog):
     """Runs a stats.nba.com lookup in a background thread, so a slow or blocked request
     can't freeze the bot. Returns its result, or None after telling the user it failed."""
     try:
-      return await asyncio.to_thread(func, *args)
+      async with typing_indicator(ctx):  # "CP3 is typing..." while we wait on stats.nba.com
+        return await asyncio.to_thread(func, *args)
     except requests.exceptions.RequestException as error:  # timed out, refused, etc.
       log.warning("stats.nba.com request failed in %s: %s", func.__name__, error)
       await ctx.send(STATS_UNAVAILABLE)
