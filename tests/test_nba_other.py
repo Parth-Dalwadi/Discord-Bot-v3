@@ -270,6 +270,9 @@ def test_games_when_the_scoreboard_cant_be_reached(nba, run_command, scoreboard)
     assert run_games(nba, run_command) == ["**No games to display at the moment.**"]
 
 
-def test_games_with_a_team_missing_a_logo_doesnt_crash(nba, run_command, scoreboard):
-    scoreboard.games = [game("Final", "XXX", "LAL", 1, 2)]   # e.g. an All-Star team
-    assert run_games(nba, run_command) == ["**No games to display at the moment.**"]
+def test_games_with_a_team_missing_a_logo_still_shows_the_game(nba, run_command, scoreboard):
+    # "XXX" stands for a team that isn't in logos.json (e.g. an All-Star or exhibition team).
+    scoreboard.games = [game("Final", "XXX", "LAL", 1, 2), game("7:30 pm ET", "BOS", "MIA")]
+    [embed] = run_games(nba, run_command)
+    assert "XXX 1 - ***__***2 LAL***__ " + nba.logos["LAL"] in embed.description   # shown, just no XXX logo
+    assert nba.logos["BOS"] + " BOS  @  MIA " + nba.logos["MIA"] in embed.description   # other games unaffected

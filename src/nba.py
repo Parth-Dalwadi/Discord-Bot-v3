@@ -463,6 +463,7 @@ class NBA(commands.Cog):
     return embed
   
   def nba_games(self, header, games):
+    logo = lambda team: self.logos.get(team, "")   # a team missing from logos.json shows without a logo
     current_games = ""
     scheduled_games = ""
     finished_games = ""
@@ -481,16 +482,16 @@ class NBA(commands.Cog):
       home_team_score = games[i]["homeTeam"]["score"]
   
       if "ET" in status:
-        scheduled_games += "***" + self.logos[away_team] + " " + away_team + "  @  " + home_team +  " " + self.logos[home_team] + " | `" + status + "`***"
+        scheduled_games += "***" + logo(away_team) + " " + away_team + "  @  " + home_team +  " " + logo(home_team) + " | `" + status + "`***"
         scheduled_games += check_if_series(series_score)
       elif "Final" in status:
         if away_team_score > home_team_score:
-           finished_games += self.logos[away_team] + " __***" + away_team + " " + str(away_team_score) + "***__*** - " + str(home_team_score) + " " + home_team + " " + self.logos[home_team] + " | `Final`***"
+           finished_games += logo(away_team) + " __***" + away_team + " " + str(away_team_score) + "***__*** - " + str(home_team_score) + " " + home_team + " " + logo(home_team) + " | `Final`***"
         else:
-          finished_games += self.logos[away_team] + " ***" + away_team + " " + str(away_team_score) + " - ***__***" + str(home_team_score) + " " + home_team + "***__ " + self.logos[home_team] + " ***| `Final`***"
+          finished_games += logo(away_team) + " ***" + away_team + " " + str(away_team_score) + " - ***__***" + str(home_team_score) + " " + home_team + "***__ " + logo(home_team) + " ***| `Final`***"
         finished_games += check_if_series(series_score)
       else:    
-        current_games +=  "***" + self.logos[away_team] + " " + away_team + " " + str(away_team_score) + " - " + str(home_team_score) + " " + home_team + " " + self.logos[home_team] + " "
+        current_games +=  "***" + logo(away_team) + " " + away_team + " " + str(away_team_score) + " - " + str(home_team_score) + " " + home_team + " " + logo(home_team) + " "
         
         if "Half" in status:
           current_games += " | " + "`Halftime`***"

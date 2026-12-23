@@ -26,8 +26,8 @@ def bot():
     return main
 
 
-def test_all_three_cogs_load(bot):
-    assert set(bot.client.cogs) == {"Music", "NBA", "Misc"}
+def test_all_cogs_load(bot):
+    assert set(bot.client.cogs) == {"Music", "NBA", "LiveScores", "Misc"}
 
 
 # Commands people use, with their aliases, that must keep working. A rename or a clash
