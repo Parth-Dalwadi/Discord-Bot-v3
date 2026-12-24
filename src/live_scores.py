@@ -134,21 +134,9 @@ class LiveScores(commands.Cog):
     self.shown.pop(guild_id, None)
 
   def build_embed(self, date, games):
-    """Same look as $games, plus the top scorers of finished games."""
+    """Same look as $games, with its own title and a "Last updated" time."""
     embed = self.client.get_cog("NBA").nba_games(readable_date(date), games)
     embed.title = "**Live NBA Scores on " + readable_date(date) + ":**"
-    for game in games:
-      if game["gameStatus"] != FINAL:
-        continue
-      lines = []
-      for side in ("awayLeaders", "homeLeaders"):
-        leader = game["gameLeaders"][side]
-        if leader["name"]:
-          lines.append(f"{leader['teamTricode']}: {leader['name']} "
-                       f"{leader['points']} PTS, {leader['rebounds']} REB, {leader['assists']} AST")
-      if lines:
-        name = game["awayTeam"]["teamTricode"] + " @ " + game["homeTeam"]["teamTricode"] + " top scorers"
-        embed.add_field(name=name, value="\n".join(lines), inline=False)
     embed.set_footer(text="Last updated")
     embed.timestamp = discord.utils.utcnow()   # Discord shows this in each reader's own time zone
     return embed

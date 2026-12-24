@@ -23,16 +23,13 @@ def at(hour, minute=0, day=25):
 
 
 def game(status=1, away="BOS", home="LAL", away_score=0, home_score=0, tip_off=at(23), text=None,
-         game_id="001", leaders=("", "")):
+         game_id="001"):
     """One game in the shape NBA's live scoreboard uses (only the fields the bot reads)."""
     texts = {1: "6:00 pm ET", 2: "Q3 4:12", 3: "Final"}
     return {"gameId": game_id, "gameStatus": status, "gameStatusText": text or texts[status],
             "gameTimeUTC": tip_off.strftime("%Y-%m-%dT%H:%M:%SZ"), "seriesText": "",
             "awayTeam": {"teamTricode": away, "score": away_score},
-            "homeTeam": {"teamTricode": home, "score": home_score},
-            "gameLeaders": {
-                "awayLeaders": {"name": leaders[0], "teamTricode": away, "points": 30, "rebounds": 8, "assists": 5},
-                "homeLeaders": {"name": leaders[1], "teamTricode": home, "points": 28, "rebounds": 11, "assists": 7}}}
+            "homeTeam": {"teamTricode": home, "score": home_score}}
 
 
 def http_error(cls, status):
@@ -254,17 +251,6 @@ def test_bot_starting_while_a_game_is_already_on_posts_right_away(setup):
     setup.feed.games = [game(2, away_score=48, home_score=45)]
     check(setup.cog)
     assert len(channel.sent) == 1
-
-
-def test_final_games_show_their_top_scorers(setup):
-    channel = setup.add_server()
-    setup.feed.games = [game(3, away_score=110, home_score=104, leaders=("Jayson Tatum", "Luka Doncic")),
-                        game(2, away="NYK", home="MIA", game_id="002", leaders=("Jalen Brunson", "Bam Adebayo"))]
-    check(setup.cog)
-    embed = channel.messages[channel.sent[0]]
-    assert [field.name for field in embed.fields] == ["BOS @ LAL top scorers"]   # live game: none yet
-    assert embed.fields[0].value == ("BOS: Jayson Tatum 30 PTS, 8 REB, 5 AST\n"
-                                     "LAL: Luka Doncic 28 PTS, 11 REB, 7 AST")
 
 
 # ---------- things going wrong ----------
