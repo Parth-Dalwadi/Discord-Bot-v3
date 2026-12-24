@@ -505,8 +505,8 @@ class NBA(commands.Cog):
         elif "Tipoff" in status:
           current_games += " | " + "`Tipoff`***"
         elif "Qtr" in status:
-          status = status.split(" ", 1)
-          current_games += " | `" + status[1].strip() + ": " + status[0].strip() + "`***"
+          # The NBA sends readable text like "Start of 1st Qtr" or "End of 3rd Qtr", so show it as is
+          current_games += " | `" + status.strip() + "`***"
         else:
           status = status.split(" ", 1)
           clock = status[1].strip()

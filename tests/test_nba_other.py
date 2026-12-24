@@ -243,7 +243,8 @@ def test_games_every_status(nba, run_command, scoreboard):
         game("7:30 pm ET", "GSW", "PHX"),                                # not started
         game("Q3 5:12", "DEN", "DAL", 70, 68),                           # live
         game("Q4 :45.2", "NOP", "UTA", 98, 97),                         # live, under a minute
-        game("2nd Qtr", "CHI", "DET", 30, 33),                           # live, quarter break
+        game("Start of 1st Qtr", "CHI", "DET", 0, 0),                    # live, quarter starting
+        game("End of 3rd Qtr", "IND", "PHX", 80, 84),                    # live, quarter break
         game("Halftime", "MIL", "ATL", 55, 50),
         game("Tipoff", "OKC", "SAS"),
     ]
@@ -253,7 +254,8 @@ def test_games_every_status(nba, run_command, scoreboard):
         # live games first, then scheduled, then finished
         f"{LIVE_EMOJI} ***{L['DEN']} DEN 70 - 68 DAL {L['DAL']}  | `Q3: 5:12`***\n\n",
         f"{LIVE_EMOJI} ***{L['NOP']} NOP 98 - 97 UTA {L['UTA']}  | `Q4: 0:45.2`***\n\n",
-        f"{LIVE_EMOJI} ***{L['CHI']} CHI 30 - 33 DET {L['DET']}  | `Qtr: 2nd`***\n\n",
+        f"{LIVE_EMOJI} ***{L['CHI']} CHI 0 - 0 DET {L['DET']}  | `Start of 1st Qtr`***\n\n",
+        f"{LIVE_EMOJI} ***{L['IND']} IND 80 - 84 PHX {L['PHX']}  | `End of 3rd Qtr`***\n\n",
         f"{nba_module.HALFTIME_EMOJI} ***{L['MIL']} MIL 55 - 50 ATL {L['ATL']}  | `Halftime`***\n\n",
         f"{LIVE_EMOJI} ***{L['OKC']} OKC 0 - 0 SAS {L['SAS']}  | `Tipoff`***\n\n",
         f"***{L['GSW']} GSW  @  PHX {L['PHX']} | `7:30 pm ET`***\n\n",
