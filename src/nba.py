@@ -27,6 +27,9 @@ STATS_TIMEOUT = 8
 # "" means connect directly (also stops nba_api picking up its own NBA_API_PROXY setting).
 STATS_PROXY = os.environ.get("NBA_STATS_PROXY", "")
 STATS_UNAVAILABLE = "**NBA stats are unavailable right now. Try again later.**"
+# Animated pulsing red dot shown next to games in progress ($games and live scores).
+# An application emoji, so it works in every server CP3 is in.
+LIVE_EMOJI = "<a:livegiftemp:1585457566249648230>"
 
 class NBA(commands.Cog):
   def __init__(self, client):
@@ -491,7 +494,7 @@ class NBA(commands.Cog):
           finished_games += logo(away_team) + " ***" + away_team + " " + str(away_team_score) + " - ***__***" + str(home_team_score) + " " + home_team + "***__ " + logo(home_team) + " ***| `Final`***"
         finished_games += check_if_series(series_score)
       else:    
-        current_games +=  "***" + logo(away_team) + " " + away_team + " " + str(away_team_score) + " - " + str(home_team_score) + " " + home_team + " " + logo(home_team) + " "
+        current_games +=  LIVE_EMOJI + " ***" + logo(away_team) + " " + away_team + " " + str(away_team_score) + " - " + str(home_team_score) + " " + home_team + " " + logo(home_team) + " "
         
         if "Half" in status:
           current_games += " | " + "`Halftime`***"

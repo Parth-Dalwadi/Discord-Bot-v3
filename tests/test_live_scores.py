@@ -12,6 +12,7 @@ import pytest
 
 from db_store import db
 from src import live_scores
+from src import nba as nba_module
 
 UTC = datetime.timezone.utc
 NOW = datetime.datetime(2026, 12, 25, 20, 0, tzinfo=UTC)   # 3 PM ET on Christmas Day
@@ -220,6 +221,7 @@ def test_a_score_change_edits_the_same_message(setup):
     [message_id] = channel.sent                      # no second message
     assert channel.edits == [message_id]
     assert "BOS 53 - 0 LAL" in channel.messages[message_id].description
+    assert channel.messages[message_id].description.startswith(nba_module.LIVE_EMOJI + " ***")   # pulsing dot
 
 
 def test_a_new_day_gets_a_new_message(setup):
