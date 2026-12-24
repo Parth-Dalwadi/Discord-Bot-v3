@@ -86,7 +86,7 @@ class BoxScores(commands.Cog):
       embed.add_field(name=nba.logos.get(team["teamTricode"], "") + " " + team["teamCity"] + " " + team["teamName"],
                       value=box_table(team), inline=False)
     if box["gameStatus"] == LIVE:
-      embed.set_footer(text="Updates live during the game. Last updated")
+      embed.set_footer(text="Last updated")
       embed.timestamp = discord.utils.utcnow()   # Discord shows this in each reader's own time zone
     return embed
 
