@@ -509,7 +509,11 @@ class NBA(commands.Cog):
           current_games += " | `" + status[1].strip() + ": " + status[0].strip() + "`***"
         else:
           status = status.split(" ", 1)
-          current_games += " | `" + status[0].strip() + ": " + status[1].strip() + "`***"
+          clock = status[1].strip()
+          # Under a minute the NBA sends ":58.7" (no leading 0), which looked like "Q2: :58.7"
+          if clock.startswith(":"):
+            clock = "0" + clock
+          current_games += " | `" + status[0].strip() + ": " + clock + "`***"
 
         current_games += check_if_series(series_score)
     
