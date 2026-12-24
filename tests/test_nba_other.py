@@ -252,7 +252,7 @@ def test_games_every_status(nba, run_command, scoreboard):
         # live games first, then scheduled, then finished
         f"{LIVE_EMOJI} ***{L['DEN']} DEN 70 - 68 DAL {L['DAL']}  | `Q3: 5:12`***\n\n",
         f"{LIVE_EMOJI} ***{L['CHI']} CHI 30 - 33 DET {L['DET']}  | `Qtr: 2nd`***\n\n",
-        f"{LIVE_EMOJI} ***{L['MIL']} MIL 55 - 50 ATL {L['ATL']}  | `Halftime`***\n\n",
+        f"{nba_module.HALFTIME_EMOJI} ***{L['MIL']} MIL 55 - 50 ATL {L['ATL']}  | `Halftime`***\n\n",
         f"{LIVE_EMOJI} ***{L['OKC']} OKC 0 - 0 SAS {L['SAS']}  | `Tipoff`***\n\n",
         f"***{L['GSW']} GSW  @  PHX {L['PHX']} | `7:30 pm ET`***\n\n",
         f"{L['BOS']} __***BOS 110***__*** - 102 LAL {L['LAL']} | `Final`***\n\n",

@@ -30,6 +30,8 @@ STATS_UNAVAILABLE = "**NBA stats are unavailable right now. Try again later.**"
 # Animated pulsing red dot shown next to games in progress ($games and live scores).
 # An application emoji, so it works in every server CP3 is in.
 LIVE_EMOJI = "<a:livegiftemp:1585457566249648230>"
+# Shown instead of the pulsing dot at halftime, when play is stopped.
+HALFTIME_EMOJI = "⏸️"
 
 class NBA(commands.Cog):
   def __init__(self, client):
@@ -493,8 +495,10 @@ class NBA(commands.Cog):
         else:
           finished_games += logo(away_team) + " ***" + away_team + " " + str(away_team_score) + " - ***__***" + str(home_team_score) + " " + home_team + "***__ " + logo(home_team) + " ***| `Final`***"
         finished_games += check_if_series(series_score)
-      else:    
-        current_games +=  LIVE_EMOJI + " ***" + logo(away_team) + " " + away_team + " " + str(away_team_score) + " - " + str(home_team_score) + " " + home_team + " " + logo(home_team) + " "
+      else:
+        # Halftime: play is stopped, so show a pause sign instead of the pulsing dot
+        marker = HALFTIME_EMOJI if "Half" in status else LIVE_EMOJI
+        current_games +=  marker + " ***" + logo(away_team) + " " + away_team + " " + str(away_team_score) + " - " + str(home_team_score) + " " + home_team + " " + logo(home_team) + " "
         
         if "Half" in status:
           current_games += " | " + "`Halftime`***"

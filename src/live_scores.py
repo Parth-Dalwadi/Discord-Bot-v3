@@ -149,7 +149,7 @@ class LiveScores(commands.Cog):
       if lines:
         name = game["awayTeam"]["teamTricode"] + " @ " + game["homeTeam"]["teamTricode"] + " top scorers"
         embed.add_field(name=name, value="\n".join(lines), inline=False)
-    embed.set_footer(text="Updates live during games. Last updated")
+    embed.set_footer(text="Last updated")
     embed.timestamp = discord.utils.utcnow()   # Discord shows this in each reader's own time zone
     return embed
 
