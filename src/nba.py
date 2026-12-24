@@ -467,6 +467,22 @@ class NBA(commands.Cog):
     embed = discord.Embed(title="**" + header_conference + " Conference Standings:**", description=result_str, color=0x7851a9)
     return embed
   
+  def live_status(self, status):
+    """How a game in progress shows its status: "Q3: 5:12", "Q4: 0:45.2", "Start of 1st Qtr", "Halftime".
+    Shared by $games, live scores and $box."""
+    status = status.strip()
+    if "Half" in status:
+      return "Halftime"
+    if "Tipoff" in status:
+      return "Tipoff"
+    if "Qtr" in status:          # the NBA sends readable text like "Start of 1st Qtr" or "End of 3rd Qtr"
+      return status
+    period, clock = status.split(" ", 1)
+    clock = clock.strip()
+    if clock.startswith(":"):    # under a minute the NBA sends ":58.7" (no leading 0)
+      clock = "0" + clock
+    return period + ": " + clock
+
   def nba_games(self, header, games):
     logo = lambda team: self.logos.get(team, "")   # a team missing from logos.json shows without a logo
     current_games = ""
@@ -500,20 +516,7 @@ class NBA(commands.Cog):
         marker = HALFTIME_EMOJI if "Half" in status else LIVE_EMOJI
         current_games +=  marker + " ***" + logo(away_team) + " " + away_team + " " + str(away_team_score) + " - " + str(home_team_score) + " " + home_team + " " + logo(home_team) + " "
         
-        if "Half" in status:
-          current_games += " | " + "`Halftime`***"
-        elif "Tipoff" in status:
-          current_games += " | " + "`Tipoff`***"
-        elif "Qtr" in status:
-          # The NBA sends readable text like "Start of 1st Qtr" or "End of 3rd Qtr", so show it as is
-          current_games += " | `" + status.strip() + "`***"
-        else:
-          status = status.split(" ", 1)
-          clock = status[1].strip()
-          # Under a minute the NBA sends ":58.7" (no leading 0), which looked like "Q2: :58.7"
-          if clock.startswith(":"):
-            clock = "0" + clock
-          current_games += " | `" + status[0].strip() + ": " + clock + "`***"
+        current_games += " | `" + self.live_status(status) + "`***"
 
         current_games += check_if_series(series_score)
     

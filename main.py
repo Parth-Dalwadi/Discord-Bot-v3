@@ -7,6 +7,7 @@ from src import music
 from src import nba
 from src import misc
 from src import live_scores
+from src import box_scores
 from db_store import db
 
 def get_prefix(client, message): 
@@ -22,7 +23,7 @@ logging.basicConfig(level=logging.INFO)
 # logging.getLogger("discord.player").setLevel(logging.DEBUG)
 
 client = commands.Bot(command_prefix=get_prefix, help_command=None, intents=discord.Intents().all())
-cogs = [music, nba, live_scores, misc]
+cogs = [music, nba, live_scores, box_scores, misc]
 
 async def cogs_start():
   for i in range(len(cogs)):

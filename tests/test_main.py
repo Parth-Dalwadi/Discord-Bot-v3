@@ -27,7 +27,7 @@ def bot():
 
 
 def test_all_cogs_load(bot):
-    assert set(bot.client.cogs) == {"Music", "NBA", "LiveScores", "Misc"}
+    assert set(bot.client.cogs) == {"Music", "NBA", "LiveScores", "BoxScores", "Misc"}
 
 
 # Commands people use, with their aliases, that must keep working. A rename or a clash
@@ -45,6 +45,7 @@ EXPECTED = {
     "sstatspost": ["seasonstatspost", "ssp"], "seasons": [], "postseasons": ["seasonspost"],
     "homerecord": ["home"], "awayrecord": ["away", "road", "roadrecord"],
     "orebounds": ["orebs"], "drebounds": ["drebs"], "freethrows": ["fts"],
+    "livescores": ["live"], "box": ["boxscore"],
 }
 
 
