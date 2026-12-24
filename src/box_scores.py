@@ -24,6 +24,9 @@ SCHEDULED, LIVE, FINAL = 1, 2, 3   # nba_api's gameStatus
 NAME_WIDTH = 12                 # the table fits a phone screen (about 36 characters a line)
 HEADER = f"{'Player':<{NAME_WIDTH}} MIN PTS REB AST STL BLK"
 UNAVAILABLE = "**Box scores are unavailable right now. Try again later.**"
+# Footers for a message that stopped updating. Discord shows its "Last updated" time after them.
+REPLACED = "Stopped updating: a newer $box is below. Last updated"
+TIMED_OUT = "Stopped updating after 4 hours. Type $box again. Last updated"
 
 
 def find_game(tricode):
@@ -62,7 +65,8 @@ def shown_part(embed):
 class BoxScores(commands.Cog):
   def __init__(self, client):
     self.client = client
-    # game id -> {channel id: {"message": message, "shown": shown_part, "until": loop time to stop}}
+    # game id -> {channel id: {"message": message, "embed": last embed shown, "shown": shown_part,
+    #                          "until": loop time to stop}}
     # Only the newest $box per game per channel is here. Kept in memory only: a restart ends updates.
     self.following = {}
     self.loop_task = None
@@ -122,11 +126,11 @@ class BoxScores(commands.Cog):
       embed = self.build_embed(box)
       message = await ctx.send(embed=embed)
       if box["gameStatus"] == LIVE:
-        self.follow(message, game["gameId"], shown_part(embed))
+        await self.follow(message, game["gameId"], embed)
 
-  def follow(self, message, game_id, shown):
+  async def follow(self, message, game_id, embed):
     """Keeps a live box score message updated. A newer $box for the same game in the same
-    channel takes over, and the older message keeps its last numbers."""
+    channel takes over, and the older message's footer says it stopped."""
     messages = self.following.setdefault(game_id, {})
     channel_id = message.channel.id
     if channel_id not in messages and sum(len(m) for m in self.following.values()) >= MAX_FOLLOWED:
@@ -134,8 +138,11 @@ class BoxScores(commands.Cog):
       if not messages:
         del self.following[game_id]
       return
+    older = messages.get(channel_id)
     until = asyncio.get_running_loop().time() + MAX_FOLLOW_TIME
-    messages[channel_id] = {"message": message, "shown": shown, "until": until}
+    messages[channel_id] = {"message": message, "embed": embed, "shown": shown_part(embed), "until": until}
+    if older:
+      await self.mark_stopped(older, REPLACED)
     if self.loop_task is None or self.loop_task.done():
       self.loop_task = asyncio.create_task(self.run_loop())
 
@@ -155,6 +162,7 @@ class BoxScores(commands.Cog):
       for channel_id, entry in list(messages.items()):
         if now >= entry["until"]:
           self.stop_following(game_id, channel_id, entry)
+          await self.mark_stopped(entry, TIMED_OUT)
       if not messages:
         continue
       try:
@@ -168,7 +176,7 @@ class BoxScores(commands.Cog):
         if entry["shown"] != current:
           try:
             await entry["message"].edit(embed=embed)
-            entry["shown"] = current
+            entry["shown"], entry["embed"] = current, embed
           except (discord.NotFound, discord.Forbidden):    # message deleted, or CP3 lost access
             self.stop_following(game_id, channel_id, entry)
             continue
@@ -178,6 +186,15 @@ class BoxScores(commands.Cog):
             continue
         if box["gameStatus"] != LIVE:          # final numbers shown: done with this message
           self.stop_following(game_id, channel_id, entry)
+
+  async def mark_stopped(self, entry, reason):
+    """Changes a message's footer to say it no longer updates. Keeps its "Last updated" time."""
+    embed = entry["embed"].copy()
+    embed.set_footer(text=reason)
+    try:
+      await entry["message"].edit(embed=embed)
+    except discord.HTTPException:                    # deleted, no access, or Discord hiccup
+      log.info("Couldn't mark box score message %s as stopped", entry["message"].id)
 
   def stop_following(self, game_id, channel_id, entry):
     messages = self.following.get(game_id, {})

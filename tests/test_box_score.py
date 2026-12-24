@@ -255,10 +255,41 @@ def test_a_newer_box_in_the_same_channel_takes_over(setup):
         setup.feed.games = [scoreboard_game()]
         setup.feed.boxes["001"] = box()
         first = await box_command(setup.cog, "lakers")
+        posted_at = first.embed.timestamp
         second = await box_command(setup.cog, "nuggets")      # same game, same channel
+        assert first.edits == 1                               # its footer now says it stopped
+        assert first.embed.footer.text == box_scores.REPLACED
+        assert first.embed.timestamp == posted_at             # still shows when its numbers are from
+        assert first.embed.title == second.embed.title        # numbers unchanged
         setup.feed.boxes["001"] = box(away_score=75)
         await setup.cog.update_all()
-        assert (first.edits, second.edits) == (0, 1)
+        assert (first.edits, second.edits) == (1, 1)          # only the newer one updates
+        assert second.embed.footer.text == "Last updated"
+    run(go())
+
+
+def test_a_box_in_another_channel_does_not_stop_the_first(setup):
+    async def go():
+        setup.feed.games = [scoreboard_game()]
+        setup.feed.boxes["001"] = box()
+        first = await box_command(setup.cog, "lakers", channel_id=500)
+        await box_command(setup.cog, "lakers", channel_id=501)
+        assert first.edits == 0 and first.embed.footer.text == "Last updated"
+        assert sorted(setup.cog.following["001"]) == [500, 501]
+    run(go())
+
+
+def test_a_replaced_message_that_was_deleted_does_not_break_the_new_one(setup):
+    async def go():
+        setup.feed.games = [scoreboard_game()]
+        setup.feed.boxes["001"] = box()
+        first = await box_command(setup.cog, "lakers")
+        first.edit_error = http_error(discord.NotFound, 404)  # someone deleted it
+        second = await box_command(setup.cog, "lakers")
+        assert setup.cog.following["001"][500]["message"] is second
+        setup.feed.boxes["001"] = box(away_score=75)
+        await setup.cog.update_all()
+        assert second.edits == 1
     run(go())
 
 
@@ -310,10 +341,11 @@ def test_updates_stop_after_4_hours(setup, monkeypatch):
     async def go():
         setup.feed.games = [scoreboard_game()]
         setup.feed.boxes["001"] = box()
-        await box_command(setup.cog, "lakers")
+        message = await box_command(setup.cog, "lakers")
         setup.feed.fetches.clear()
         await setup.cog.update_all()
         assert setup.cog.following == {} and setup.feed.fetches == []
+        assert message.embed.footer.text == box_scores.TIMED_OUT
     run(go())
 
 
