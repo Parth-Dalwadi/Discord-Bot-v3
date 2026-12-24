@@ -477,6 +477,8 @@ class NBA(commands.Cog):
       return "Tipoff"
     if "Qtr" in status:          # the NBA sends readable text like "Start of 1st Qtr" or "End of 3rd Qtr"
       return status
+    if status.upper().startswith("END "):   # ...or short text like "END Q3"
+      return "End of " + status.split(" ", 1)[1]   # -> "End of Q3"
     period, clock = status.split(" ", 1)
     clock = clock.strip()
     if clock.startswith(":"):    # under a minute the NBA sends ":58.7" (no leading 0)
