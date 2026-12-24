@@ -162,7 +162,7 @@ def test_a_live_game_shows_both_teams_and_starts_updating(setup):
     assert embed.description == nba_module.LIVE_EMOJI + " `Q3: 5:12`"
     assert [field.name.split(" ", 1)[1] for field in embed.fields] == ["Denver Nuggets", "Los Angeles Lakers"]
     assert "N. Jokic" in embed.fields[0].value and "L. James" in embed.fields[1].value
-    assert embed.footer.text == "Updates live during the game. Last updated"
+    assert embed.footer.text == "Last updated"
     assert list(setup.cog.following["001"]) == [500]
 
 
