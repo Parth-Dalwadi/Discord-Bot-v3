@@ -17,3 +17,6 @@ yt-dlp[default]>=2026.10.26
 
 # 1.12+ no longer depends on numpy, so numpy and flask are gone from this list.
 nba_api>=1.12.0
+
+# Draws the player stats cards.
+pillow>=12

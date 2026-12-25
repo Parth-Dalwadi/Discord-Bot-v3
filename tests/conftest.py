@@ -64,19 +64,40 @@ def nba(monkeypatch):
     return nba_module.NBA(client=None)
 
 
-class FakeContext:
-    """Records what a command sends, in place of a Discord channel."""
+class FakePermissions:
+    def __init__(self, attach_files):
+        self.attach_files = attach_files
 
-    def __init__(self):
+
+class FakeTextChannel:
+    """A channel where CP3 may or may not attach files (stats cards need that)."""
+
+    def __init__(self, attach_files):
+        self.attach_files = attach_files
+
+    def permissions_for(self, member):
+        return FakePermissions(self.attach_files)
+
+
+class FakeContext:
+    """Records what a command sends, in place of a Discord channel.
+
+    By default CP3 can't attach files here, so stats commands send their text embed; pass
+    attach_files=True to get the stats card (sent as a discord.File) instead.
+    """
+
+    def __init__(self, attach_files=False):
         self.sent = []
         self.typing_log = []
         self.typing_fails = False
+        self.channel = FakeTextChannel(attach_files)
+        self.me = object()
 
     def typing(self):
         return FakeTyping(self)
 
-    async def send(self, content=None, embed=None):
-        self.sent.append(embed if embed is not None else content)
+    async def send(self, content=None, embed=None, file=None):
+        self.sent.append(file if file is not None else embed if embed is not None else content)
 
 
 @pytest.fixture
