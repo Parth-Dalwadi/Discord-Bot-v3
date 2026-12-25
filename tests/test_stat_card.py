@@ -130,7 +130,12 @@ def test_light_team_colors_are_darkened_for_the_gradient():
 
 
 def test_unknown_team_gets_nba_blue():
-  assert stat_card.team_colors("SAN")[0] == (0x1D, 0x42, 0x8A)
+  assert stat_card.team_colors("TRI")[0] == (0x1D, 0x42, 0x8A)    # Tri-Cities, before 1951
+
+
+def test_old_teams_have_colors():
+  assert stat_card.team_colors("SEA")[0] == (0x00, 0x65, 0x3A)    # SuperSonics green
+  assert stat_card.team_colors("SAN") == stat_card.team_colors("SAS")  # old code, same look
 
 
 class Recorder:
@@ -182,3 +187,54 @@ def test_long_name_shrinks_to_fit():
   draw = stat_card.ImageDraw.Draw(Image.new("RGB", (1, 1)))
   font = stat_card.fit_font(draw, "Giannis Antetokounmpo", 300, 34, "Bold")
   assert font.size < 34 and draw.textlength("Giannis Antetokounmpo", font=font) <= 300
+
+
+# ---------- career cards: color and the strip of logos ----------
+
+def career_card(teams, logos, color_team=None, strip_if_crowded=True, photo=True):
+  rows = [[("PTS", "7.1", None)]]
+  png = stat_card.render_card("Ish Smith", "Career Regular Season", rows, teams, logos,
+                              image((90, 90, 90), (260, 190)) if photo else None, color_team, strip_if_crowded)
+  return Image.open(io.BytesIO(png)).convert("RGB")
+
+
+ISH = ["HOU", "MEM", "GSW", "ORL", "MIL", "PHX", "OKC", "PHI", "NOP", "DET", "WAS", "CHA", "DEN"]
+
+
+def test_card_takes_the_color_team():
+  card = career_card(["SAS"], [image()], color_team="DET")
+  assert card.getpixel((4, 50)) == stat_card.team_colors("DET")[0]          # the stripe
+
+
+def test_card_takes_the_last_team_without_a_color_team():
+  card = career_card(["DAL", "LAL"], [image(), image()], strip_if_crowded=False)
+  assert card.getpixel((4, 50)) == stat_card.team_colors("LAL")[0]
+
+
+def test_few_teams_stay_in_the_header():
+  plain_height = career_card([], []).height
+  assert career_card(["SAS", "TOR", "LAC"], [image()] * 3).height == plain_height
+
+
+def test_many_teams_get_a_strip():
+  plain_height = career_card([], []).height
+  assert career_card(ISH, [image()] * 13).height == plain_height + stat_card.STRIP_HEIGHT
+
+
+def test_season_cards_never_get_a_strip():
+  plain_height = career_card([], []).height
+  assert career_card(ISH, [image()] * 13, strip_if_crowded=False).height == plain_height
+
+
+def test_strip_draws_every_logo_in_order():
+  drawn = Recorder()
+  stat_card.draw_strip(drawn, drawn, 117, ISH, [image()] * 13)
+  xs = [xy[0] for _, xy in drawn.logos]
+  assert len(xs) == 13 and xs == sorted(xs)
+  assert xs[0] >= stat_card.MARGIN and xs[-1] + drawn.logos[-1][0][0] <= stat_card.WIDTH - stat_card.MARGIN
+
+
+def test_strip_shows_a_code_for_a_team_without_a_logo():
+  drawn = Recorder()
+  stat_card.draw_strip(drawn, drawn, 117, ["SEA", "OKC", "GSW", "BKN", "PHX", "HOU"], [None] + [image()] * 5)
+  assert drawn.texts == ["SEA"] and len(drawn.logos) == 5

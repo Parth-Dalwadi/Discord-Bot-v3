@@ -61,11 +61,41 @@ def test_playoff_season_card(nba, player):
     assert card["playoffs"] is True and card["subtitle"] == "2002-03 Playoffs"
 
 
-def test_career_card_has_no_season_or_teams(nba, player):
+def test_career_card_has_no_season(nba, player):
     embed, card = nba.calculate_career_stats(player("tim duncan"), "regular", with_card=True)
-    assert card["season"] is None and card["teams"] == []
+    assert card["season"] is None
+    assert (card["teams"], card["color_team"]) == (["SAS"], "SAS")
     assert card["subtitle"] == "Career Regular Season"
     assert card["texts"]["PTS"] == stat_values(embed)["PTS"]
+
+
+def test_career_card_lists_teams_in_order_and_takes_most_games_color(nba, player):
+    # Carmelo Anthony: DEN 564 games, NYK 412, OKC 78, HOU 10, POR 127, LAL 69.
+    embed, card = nba.calculate_career_stats(player("carmelo anthony"), "regular", with_card=True)
+    assert card["teams"] == ["DEN", "NYK", "OKC", "HOU", "POR", "LAL"]
+    assert card["color_team"] == "DEN"
+
+
+def test_career_playoff_card_uses_playoff_games(nba, player):
+    # Wilt Chamberlain's playoffs: PHW 24 games, SFW 12, PHL 44, LAL 80.
+    embed, card = nba.calculate_career_stats(player("wilt chamberlain"), "post", with_card=True)
+    assert card["teams"] == ["PHW", "SFW", "PHL", "LAL"] and card["color_team"] == "LAL"
+
+
+def test_career_teams_counts_a_returning_team_once(nba):
+    rows = [[0, "2003-04", 0, 0, "CLE", 0, 79], [0, "2010-11", 0, 0, "MIA", 0, 77],
+            [0, "2014-15", 0, 0, "CLE", 0, 69], [0, "2018-19", 0, 0, "LAL", 0, 55]]
+    assert nba.career_teams(rows) == (["CLE", "MIA", "LAL"], "CLE")
+
+
+def test_career_teams_skip_traded_season_totals(nba):
+    rows = [[0, "2020-21", 0, 0, "HOU", 0, 8], [0, "2020-21", 0, 0, "BKN", 0, 36],
+            [0, "2020-21", 0, 0, "TOT", 0, 44]]
+    assert nba.career_teams(rows) == (["HOU", "BKN"], "BKN")
+
+
+def test_season_card_has_no_color_team(nba, player):
+    assert card_for_duncan_2002_03(nba, player)[1]["color_team"] is None   # last team's colors
 
 
 def test_career_before_3_pointers_shows_na(nba, player):
@@ -84,9 +114,10 @@ def test_season_card_is_colored_against_the_league(nba, player, monkeypatch):
         return {"FG%": 44.5, "3P%": 35.0, "FT%": 75.0, "TS%": 52.0}
     monkeypatch.setattr(league_averages, "league_averages", averages)
     drawn = {}
-    monkeypatch.setattr(stat_card, "render_card", lambda name, subtitle, rows, teams, logos, photo: drawn.update(rows=rows) or b"")
+    monkeypatch.setattr(stat_card, "render_card", lambda name, subtitle, rows, *args, **kwargs: drawn.update(rows=rows, kwargs=kwargs) or b"")
     nba.draw_card(card_for_duncan_2002_03(nba, player)[1])
     tones = {label: tone for row in drawn["rows"] for label, _, tone in row}
+    assert drawn["kwargs"] == {"strip_if_crowded": False}
     assert asked == [("2002-03", False)]
     assert tones["FG%"] == "good"     # 51.3 vs 44.5
     assert tones["FT%"] == "bad"      # 71.0 vs 75.0
@@ -96,8 +127,11 @@ def test_season_card_is_colored_against_the_league(nba, player, monkeypatch):
 
 def test_career_card_skips_league_averages(nba, player, monkeypatch):
     monkeypatch.setattr(league_averages, "league_averages", lambda *args: pytest.fail("career cards aren't colored"))
-    monkeypatch.setattr(stat_card, "render_card", lambda *args: b"")
+    drawn = {}
+    monkeypatch.setattr(stat_card, "render_card", lambda *args, **kwargs: drawn.update(args=args, kwargs=kwargs) or b"")
     nba.draw_card(nba.calculate_career_stats(player("tim duncan"), "regular", with_card=True)[1])
+    assert drawn["args"][3] == ["SAS"] and drawn["args"][6] == "SAS"      # teams, color_team
+    assert drawn["kwargs"] == {"strip_if_crowded": True}
 
 
 def test_card_is_sent_when_cp3_can_attach_files(nba):

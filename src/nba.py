@@ -172,9 +172,11 @@ class NBA(commands.Cog):
                       inline=True)
     return embed
 
-  def card_data(self, player, gs, games_played, stats_dict, subtitle, season=None, playoffs=False, teams=()):
+  def card_data(self, player, gs, games_played, stats_dict, subtitle, season=None, playoffs=False, teams=(),
+                color_team=None):
     """What the stats card needs, from the same numbers as the embed. season is None for
-    career cards, which get no green/red (a career spans eras)."""
+    career cards, which get no green/red (a career spans eras); color_team is whose colors
+    the card takes (the last team if None)."""
     texts = self.stats_texts(gs, stats_dict["GP"], games_played, stats_dict)
     texts["REB"] = texts["TRB"]
     percentages = {label: None if stats_dict[key] is None else 100 * stats_dict[key]
@@ -186,7 +188,7 @@ class NBA(commands.Cog):
     for label, value in percentages.items():
       texts[label] = "N/A" if value is None else f"{value:.1f}"
     return {"name": player["full_name"], "player_id": player["id"], "subtitle": subtitle,
-            "season": season, "playoffs": playoffs, "teams": list(teams), "texts": texts,
+            "season": season, "playoffs": playoffs, "teams": list(teams), "color_team": color_team, "texts": texts,
             "percentages": percentages,
             "totals": {key: stats_dict[key] for key in ("FGA", "FG3A", "FTA")}}
 
@@ -200,7 +202,17 @@ class NBA(commands.Cog):
              for label in row] for row in CARD_ROWS]
     logos = [stat_card.fetch_logo(self.logos[team]) if team in self.logos else None for team in card["teams"]]
     return stat_card.render_card(card["name"], card["subtitle"], rows, card["teams"], logos,
-                                 stat_card.fetch_headshot(card["player_id"]))
+                                 stat_card.fetch_headshot(card["player_id"]), card["color_team"],
+                                 strip_if_crowded=card["season"] is None)
+
+  def career_teams(self, player_seasons):
+    """A career's teams in the order he first played for them, and the one he played the most
+    games for. Season rows: [4] is the team code ("TOT" sums a traded season), [6] games played."""
+    games = {}
+    for row in player_seasons:
+      if row[4] != "TOT":
+        games[row[4]] = games.get(row[4], 0) + row[6]
+    return list(games), max(games, key=games.get)
 
   async def send_stats(self, ctx, result):
     """Sends a stats lookup's result: a message, an embed ($seasons), or (embed, card data).
@@ -384,9 +396,11 @@ class NBA(commands.Cog):
       embed = discord.Embed(title="**" + self.name_ends_with_s(player_name) + " " + embed_header + "**", description="", color=embed_color)
       embed = self.create_stats_embed(gs, stats_dict["GP"], games_played, stats_dict, embed)
       if with_card:
-        if type in ("regular", "post"):     # career: no season, so no team logos or green/red
+        if type in ("regular", "post"):     # career: every team, no green/red (no one season to compare)
+          teams, most_games = self.career_teams(player_seasons)
           card = self.card_data(player, gs, games_played, stats_dict,
-                                "Career Playoffs" if type == "post" else "Career Regular Season")
+                                "Career Playoffs" if type == "post" else "Career Regular Season",
+                                teams=teams, color_team=most_games)
         else:                                # this season
           playoffs = type == "seasonPost"
           teams = [row[4] for row in player_seasons if row[1] == year and row[4] != "TOT"]

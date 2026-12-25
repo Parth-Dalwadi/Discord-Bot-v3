@@ -35,6 +35,9 @@ SUBTITLE_MIDDLE = 81    # the season line and logos share this center line, just
 LOGO_SIZE = 44
 MIN_LOGO_SIZE = 24      # smaller than this and the logos turn into text ("DAL / LAL")
 PHOTO_SIZE = (175, HEADER_HEIGHT)
+STRIP_HEIGHT = 52       # career cards: the row of logos under the header, when they don't fit in it
+STRIP_LOGO_SIZE = 36
+STRIP_GAP = 6
 ROW_HEIGHT = 78
 COLUMN_WIDTH = 95
 
@@ -42,9 +45,10 @@ BASE = (20, 21, 24)              # near-black, where the team-color gradient fad
 LABEL_COLOR = (181, 186, 193)
 VALUE_COLOR = (242, 243, 245)
 TONE_COLORS = {"good": (87, 242, 135), "bad": (237, 66, 69)}
-DEFAULT_COLOR = 0x1D428A         # NBA blue, for teams not in TEAM_COLORS (e.g. old teams)
+DEFAULT_COLOR = 0x1D428A         # NBA blue, for teams in neither color table (e.g. teams before 1951)
 MAX_TINT_BRIGHTNESS = 0.30       # light colors (silver, gold) are darkened so white text stays readable
-# The stripe and gradient color of the team a player (last) played for that season.
+# The stripe and gradient color of the team a player (last) played for that season, or (career
+# cards) the team he played the most games for.
 TEAM_COLORS = {
   "ATL": 0xE03A3E, "BKN": 0x777D84, "BOS": 0x007A33, "CHA": 0x00788C, "CHI": 0xCE1141,
   "CLE": 0x860038, "DAL": 0x00538C, "DEN": 0xFEC524, "DET": 0xC8102E, "GSW": 0x1D428A,
@@ -52,6 +56,18 @@ TEAM_COLORS = {
   "MIA": 0x98002E, "MIL": 0x00471B, "MIN": 0x236192, "NOP": 0x85714D, "NYK": 0xF58426,
   "OKC": 0x007AC1, "ORL": 0x0077C0, "PHI": 0x006BB6, "PHX": 0xE56020, "POR": 0xE03A3E,
   "SAC": 0x5A2D81, "SAS": 0xC4CED4, "TOR": 0xCE1141, "UTA": 0x753BBD, "WAS": 0xE31837,
+}
+# Codes the NBA's data uses for teams that have since moved or been renamed (1951-52 on). Teams with
+# their own look get their own color; old names of a team that kept its look borrow today's color.
+OLD_TEAM_COLORS = {
+  "SEA": 0x00653A, "VAN": 0x00B2A9, "NJN": 0x002A60, "NYN": 0x002A60, "CHH": 0x00778B,
+  "NOH": 0x00778B, "NOK": 0x00778B, "NOJ": 0x5C2D91, "SDR": 0x00843D, "SDC": 0x0072CE,
+  "BUF": 0x0066B3, "KCK": 0x0046AD, "CIN": 0x0046AD, "ROC": 0x0046AD,
+  "PHW": TEAM_COLORS["GSW"], "SFW": TEAM_COLORS["GSW"], "GOS": TEAM_COLORS["GSW"],
+  "PHL": TEAM_COLORS["PHI"], "SYR": TEAM_COLORS["PHI"], "SAN": TEAM_COLORS["SAS"],
+  "UTH": TEAM_COLORS["UTA"], "MNL": TEAM_COLORS["LAL"], "FTW": TEAM_COLORS["DET"],
+  "MIH": TEAM_COLORS["ATL"], "STL": TEAM_COLORS["ATL"], "CHP": TEAM_COLORS["WAS"],
+  "CHZ": TEAM_COLORS["WAS"], "BLT": TEAM_COLORS["WAS"], "CAP": TEAM_COLORS["WAS"],
 }
 
 _silhouette_hash = None
@@ -106,7 +122,7 @@ def fetch_logo(emoji):
 
 def team_colors(team):
   """(stripe color, gradient color) for a team."""
-  value = TEAM_COLORS.get(team, DEFAULT_COLOR)
+  value = TEAM_COLORS.get(team) or OLD_TEAM_COLORS.get(team, DEFAULT_COLOR)
   stripe = ((value >> 16) & 255, (value >> 8) & 255, value & 255)
   brightness = (0.2126 * stripe[0] + 0.7152 * stripe[1] + 0.0722 * stripe[2]) / 255
   if brightness <= MAX_TINT_BRIGHTNESS:
@@ -125,13 +141,21 @@ def fit_font(draw, text, max_width, size, weight, min_size=20):
   return font(size, weight)
 
 
+def separator_width():
+  return font(22, "Regular").getlength("/") + 16   # "/" with 8 px on each side
+
+
+def header_logo_size(x, max_x, count):
+  """How big count logos ("[DAL] / [LAL]") can be between x and max_x, up to LOGO_SIZE."""
+  return min(LOGO_SIZE, int((max_x - x - separator_width() * (count - 1)) / count))
+
+
 def draw_teams(card, draw, x, max_x, teams, logos):
   """Draws the teams after the season line: logos ("[DAL] / [LAL]"), shrunk to fit before the
   photo, or text codes ("DAL / LAL") if any logo is missing or they can't fit."""
   separator_font = font(22, "Regular")
-  separator = draw.textlength("/", font=separator_font) + 16   # "/" with 8 px on each side
-  gaps = separator * (len(teams) - 1)
-  size = min(LOGO_SIZE, int((max_x - x - gaps) / len(teams)))
+  separator = separator_width()
+  size = header_logo_size(x, max_x, len(teams))
   if all(logos) and size >= MIN_LOGO_SIZE:
     for i, logo in enumerate(logos):
       if i:
@@ -147,18 +171,48 @@ def draw_teams(card, draw, x, max_x, teams, logos):
               fill=VALUE_COLOR, anchor="lm")
 
 
-def render_card(name, subtitle, rows, teams=(), logos=(), photo=None):
+def draw_strip(card, draw, top, teams, logos):
+  """Draws a career's teams in a centered row from top down (STRIP_HEIGHT tall). A team with
+  no logo (an old team) shows its code in its place."""
+  size = min(STRIP_LOGO_SIZE, (WIDTH - 2 * MARGIN - STRIP_GAP * (len(teams) - 1)) // len(teams))
+  x = (WIDTH - len(teams) * size - STRIP_GAP * (len(teams) - 1)) // 2
+  middle = top + STRIP_HEIGHT // 2
+  for team, logo in zip(teams, logos):
+    if logo is None:
+      draw.text((x + size / 2, middle), team, font=fit_font(draw, team, size + 4, 18, "Bold", 11),
+                fill=VALUE_COLOR, anchor="mm")
+    else:
+      logo = logo.copy()
+      logo.thumbnail((size, size))
+      card.alpha_composite(logo, (x + (size - logo.width) // 2, middle - logo.height // 2))
+    x += size + STRIP_GAP
+
+
+def render_card(name, subtitle, rows, teams=(), logos=(), photo=None, color_team=None, strip_if_crowded=False):
   """Returns PNG bytes.
 
   rows: a list of rows, each a list of (label, text, tone) where tone is None, "good" or "bad".
-  teams: the season's teams in order (["DAL", "LAL"]); the card takes the last one's colors.
-    Empty for career cards.
+  teams: the teams in order (["DAL", "LAL"]), shown after the season line.
   logos: a logo image (from fetch_logo) or None for each team.
   photo: a PIL image (from fetch_headshot) or None.
+  color_team: whose colors the card takes; the last team if None.
+  strip_if_crowded: if the logos can't fit after the season line (even shrunk), show them in a row
+    under the header instead of as text (career cards).
   """
   name, subtitle = plain(name), plain(subtitle)
-  stripe, tint = team_colors(teams[-1] if teams else None)
-  height = HEADER_HEIGHT + 22 + ROW_HEIGHT * len(rows)
+  teams, logos = list(teams), list(logos)
+  stripe, tint = team_colors(color_team or (teams[-1] if teams else None))
+
+  photo_left = WIDTH - MARGIN
+  if photo is not None:
+    photo = photo.copy()
+    photo.thumbnail(PHOTO_SIZE)
+    photo_left = WIDTH - photo.width - 16
+  subtitle_font = font(22, "Regular")
+  teams_x = MARGIN + subtitle_font.getlength(subtitle) + 14
+  in_strip = bool(teams) and strip_if_crowded and header_logo_size(teams_x, photo_left - 12, len(teams)) < MIN_LOGO_SIZE
+  stats_top = HEADER_HEIGHT + (STRIP_HEIGHT if in_strip else 0)
+  height = stats_top + 22 + ROW_HEIGHT * len(rows)
   card = Image.new("RGBA", (WIDTH, height))
   draw = ImageDraw.Draw(card)
 
@@ -166,27 +220,23 @@ def render_card(name, subtitle, rows, teams=(), logos=(), photo=None):
   for y in range(height):
     draw.line([(0, y), (WIDTH, y)], fill=blend(top, BASE, y / height))
   draw.rectangle([0, 0, 8, HEADER_HEIGHT], fill=stripe)
-
-  photo_left = WIDTH - MARGIN
   if photo is not None:
-    photo = photo.copy()
-    photo.thumbnail(PHOTO_SIZE)
-    photo_left = WIDTH - photo.width - 16
     card.alpha_composite(photo, (photo_left, HEADER_HEIGHT - photo.height))
 
   name_font = fit_font(draw, name, photo_left - 12 - MARGIN, 34, "Bold")
   draw.text((MARGIN, NAME_Y), name, font=name_font, fill=VALUE_COLOR)
-  subtitle_font = font(22, "Regular")
   draw.text((MARGIN, SUBTITLE_MIDDLE), subtitle, font=subtitle_font, fill=LABEL_COLOR, anchor="lm")
-  if teams:
-    x = MARGIN + draw.textlength(subtitle, font=subtitle_font) + 14
-    draw_teams(card, draw, x, photo_left - 12, list(teams), list(logos))
+  if teams and not in_strip:
+    draw_teams(card, draw, teams_x, photo_left - 12, teams, logos)
   draw.rectangle([0, HEADER_HEIGHT, WIDTH, HEADER_HEIGHT + 3], fill=stripe)
+  if in_strip:
+    draw_strip(card, draw, HEADER_HEIGHT + 3, teams, logos)
+    draw.line([(MARGIN, stats_top + 3), (WIDTH - MARGIN, stats_top + 3)], fill=blend(stripe, BASE, 0.5))
 
   label_font, value_font = font(17, "Medium"), font(26, "Bold")
   for r, row in enumerate(rows):
     for c, (label, text, tone) in enumerate(row):
-      x, y = MARGIN + c * COLUMN_WIDTH, HEADER_HEIGHT + 22 + r * ROW_HEIGHT
+      x, y = MARGIN + c * COLUMN_WIDTH, stats_top + 22 + r * ROW_HEIGHT
       draw.text((x, y), label, font=label_font, fill=LABEL_COLOR)
       draw.text((x, y + 22), text, font=value_font, fill=TONE_COLORS.get(tone, VALUE_COLOR))
 
