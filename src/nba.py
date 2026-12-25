@@ -30,6 +30,7 @@ STATS_TIMEOUT = 8
 # "" means connect directly (also stops nba_api picking up its own NBA_API_PROXY setting).
 STATS_PROXY = os.environ.get("NBA_STATS_PROXY", "")
 STATS_UNAVAILABLE = "**NBA stats are unavailable right now. Try again later.**"
+STATS_RETRY_PAUSE = 1   # seconds before asking again after stats.nba.com sends an empty reply
 # Animated pulsing red dot shown next to games in progress ($games and live scores).
 # An application emoji, so it works in every server CP3 is in.
 LIVE_EMOJI = "<a:livegiftemp:1585457566249648230>"
@@ -454,8 +455,13 @@ class NBA(commands.Cog):
     can't freeze the bot. Returns its result, or None after telling the user it failed."""
     try:
       async with typing_indicator(ctx):  # "CP3 is typing..." while we wait on stats.nba.com
-        return await asyncio.to_thread(func, *args)
-    except requests.exceptions.RequestException as error:  # timed out, refused, etc.
+        try:
+          return await asyncio.to_thread(func, *args)
+        except json.JSONDecodeError:     # stats.nba.com now and then sends an empty reply
+          log.info("Empty reply from stats.nba.com in %s; trying once more", func.__name__)
+          await asyncio.sleep(STATS_RETRY_PAUSE)
+          return await asyncio.to_thread(func, *args)
+    except (requests.exceptions.RequestException, json.JSONDecodeError) as error:  # timed out, refused, empty twice
       log.warning("stats.nba.com request failed in %s: %s", func.__name__, error)
       await ctx.send(STATS_UNAVAILABLE)
       return None

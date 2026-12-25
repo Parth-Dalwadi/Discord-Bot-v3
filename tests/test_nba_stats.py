@@ -310,6 +310,35 @@ def test_season_stats_reply_unavailable_when_stats_site_is_blocked(nba, run_comm
     assert run_command(nba.sstats_helper, ("tim", "duncan", "2002"), "regular") == [nba_module.STATS_UNAVAILABLE]
 
 
+def empty_replies(monkeypatch, how_many):
+    """stats.nba.com sends an empty reply (nba_api then raises JSONDecodeError) how_many
+    times, then the saved data. Returns the list of calls made."""
+    import json
+    from conftest import SavedPlayerProfile
+    calls = []
+    def profile(player_id, **kwargs):
+        calls.append(player_id)
+        if len(calls) <= how_many:
+            raise json.JSONDecodeError("Expecting value", "", 0)
+        return SavedPlayerProfile(player_id, **kwargs)
+    monkeypatch.setattr(nba_module.playerprofilev2, "PlayerProfileV2", profile)
+    monkeypatch.setattr(nba_module, "STATS_RETRY_PAUSE", 0)
+    return calls
+
+
+def test_one_empty_reply_is_retried(nba, run_command, monkeypatch):
+    calls = empty_replies(monkeypatch, 1)
+    sent = run_command(nba.stats_helper, ("tim", "duncan"), "regular")
+    assert len(calls) == 2
+    assert len(sent) == 1 and not isinstance(sent[0], str)    # the stats, on the second try
+
+
+def test_two_empty_replies_say_unavailable(nba, run_command, monkeypatch):
+    calls = empty_replies(monkeypatch, 2)
+    assert run_command(nba.sstats_helper, ("tim", "duncan", "2002"), "regular") == [nba_module.STATS_UNAVAILABLE]
+    assert len(calls) == 2                                     # tried once more, not forever
+
+
 # ---------- "CP3 is typing..." while waiting on stats.nba.com ----------
 
 import asyncio
