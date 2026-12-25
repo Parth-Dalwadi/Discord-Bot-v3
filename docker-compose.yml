@@ -11,6 +11,9 @@ services:
       # YouTube cookies, so $play isn't blocked as a bot. cookies.txt is not in git:
       # copy it next to this file by hand on each machine. Must be writable.
       - ./cookies.txt:/app/cookies.txt
+      # Optima for the stats cards. Not in git: copy Optima.ttc into fonts/ next to this
+      # file by hand. Without it, the cards use Inter (in resources/fonts).
+      - ./fonts:/app/fonts:ro
     # Keep the bot's logs from slowly filling the disk.
     logging:
       driver: json-file

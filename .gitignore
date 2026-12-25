@@ -43,3 +43,7 @@ cookies.txt
 
 # The bot's database
 data/
+
+# Optima for the stats cards: a commercial font, copied to the server by hand
+# (the leading / keeps resources/fonts, which is in git)
+/fonts/

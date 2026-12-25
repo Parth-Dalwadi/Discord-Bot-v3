@@ -1,5 +1,6 @@
 import asyncio
 import discord
+import io
 import json
 import logging
 import os
@@ -16,6 +17,8 @@ from nba_api.stats.endpoints import leaguestandings
 from nba_api.stats.endpoints import playerprofilev2
 from nba_api.stats.endpoints import teamdetails
 from nba_api.stats.library.parameters import SeasonYear
+from src import league_averages
+from src import stat_card
 from src.discord_helpers import typing_indicator
 
 log = logging.getLogger(__name__)
@@ -32,6 +35,12 @@ STATS_UNAVAILABLE = "**NBA stats are unavailable right now. Try again later.**"
 LIVE_EMOJI = "<a:livegiftemp:1585457566249648230>"
 # Shown instead of the pulsing dot at halftime, when play is stopped.
 HALFTIME_EMOJI = "⏸️"
+# The stats card's grid. REB is the embed's TRB; TS% is worked out from PTS, FGA and FTA.
+CARD_ROWS = [["PTS", "REB", "AST", "STL", "BLK", "TOV"],
+             ["GP", "GS", "MIN", "OREB", "DREB", "PF"],
+             ["FGM", "FGA", "FG%", "3PM", "3PA", "3P%"],
+             ["FTM", "FTA", "FT%", "TS%"]]
+CARD_PERCENTAGES = {"FG%": "FG_PCT", "3P%": "FG3_PCT", "FT%": "FT_PCT"}
 
 class NBA(commands.Cog):
   def __init__(self, client):
@@ -123,93 +132,95 @@ class NBA(commands.Cog):
     
     return embed
 
-  def create_stats_embed(self, gs, gp, games_played, stats_dict, embed):
-    def check_none(stat):
-      if stat == "GS" or stat == "FG3_PCT":
-        if stats_dict[stat] != None:
-          str1 = str(stats_dict[stat])
-        else:
-          str1 = "N/A"
+  def stats_texts(self, gs, gp, games_played, stats_dict):
+    """Each stat as the embed and the card show it: per game, or "N/A" when the NBA didn't
+    track it then. games_played (from less_than_1981) says how many games to divide by for stats
+    only tracked in some of a career's seasons (e.g. steals from 1973-74 on)."""
+    def average(stat, key=None):
+      if key in games_played:
+        games = games_played[key]
+      elif stats_dict[stat] is None:
+        return "N/A"
       else:
-        if stats_dict[stat] != None:
-          str1 = str(Decimal(stats_dict[stat]/gp).quantize(Decimal("0.0"), rounding=ROUND_HALF_UP))
-        else:
-          str1 = "N/A"
+        games = gp
+      return str(Decimal(stats_dict[stat]/games).quantize(Decimal("0.0"), rounding=ROUND_HALF_UP))
 
-      str1 += "***\n"
-    
-      return str1
-
-    def in_games_played(stat, key):
-      return str(Decimal(stats_dict[stat]/games_played[key]).quantize(Decimal("0.0"), rounding=ROUND_HALF_UP))
-        
-    final_str = ""
-    final_str += "***GP: " + str(gp) + "***\n"
     if gs > 0:
-      final_str += "***GS: " + str(gs) + "***\n"
+      games_started = str(gs)
     else:
-      final_str += "***GS: " + check_none("GS")
-    if "mins" in games_played:
-      final_str += "***MIN: "  + in_games_played("MIN", "mins") + "***\n"
-    else:
-      final_str += "***MIN: " + check_none("MIN")
-    embed.add_field(name="", value=final_str, inline=True)
-    
-    final_str = ""
-    final_str += "***PTS: " + check_none("PTS")
-    if "rebounds" in games_played:
-      final_str += "***TRB: "  + in_games_played("REB", "rebounds") + "***\n"
-    else:
-      final_str += "***TRB: " + check_none("REB")
-    final_str += "***AST: " + check_none("AST")
-    embed.add_field(name="", value=final_str, inline=True)
-    
-    final_str = ""
-    if "oreb_dreb_stl_blk" in games_played:
-      final_str += "***STL: " + in_games_played("STL", "oreb_dreb_stl_blk") + "***\n"
-    else:
-      final_str += "***STL: " + check_none("STL")
-    if "tov" in games_played:
-      final_str += "***TOV: " + in_games_played("TOV", "tov") + "***\n"
-    else:
-      final_str += "***TOV: " + check_none("TOV")
-    final_str += "***PF: " + check_none("PF")
-    embed.add_field(name="", value=final_str, inline=True)
-    
-    final_str = ""
-    if "oreb_dreb_stl_blk" in games_played:
-      final_str += "***BLK: " + in_games_played("BLK", "oreb_dreb_stl_blk") + "***\n"
-      final_str += "***OREB: " + in_games_played("OREB", "oreb_dreb_stl_blk") + "***\n"
-      final_str += "***DREB: " + in_games_played("DREB", "oreb_dreb_stl_blk") + "***\n"
-    else:
-      final_str += "***BLK: " + check_none("BLK")
-      final_str += "***OREB: " + check_none("OREB")
-      final_str += "***DREB: " + check_none("DREB")
-    embed.add_field(name="", value=final_str, inline=True)
-    
-    final_str = ""
-    final_str += "***FGM: " + check_none("FGM")
-    final_str += "***FGA: " + check_none("FGA")
-    final_str += "***FG%: " + str(stats_dict["FG_PCT"]) + "***\n"
-    embed.add_field(name="", value=final_str, inline=True)
-    
-    final_str = ""
-    if "3p_3pa_3pct" in games_played:
-      final_str += "***3PM: " + in_games_played("FG3M", "3p_3pa_3pct") + "***\n"
-      final_str += "***3PA: " + in_games_played("FG3A", "3p_3pa_3pct") + "***\n"
-    else:
-      final_str += "***3PM: " + check_none("FG3M")
-      final_str += "***3PA: " + check_none("FG3A")
-    final_str += "***3P%: " + check_none("FG3_PCT")
-    embed.add_field(name="", value=final_str, inline=True)
-    
-    final_str = ""
-    final_str += "***FTM: " + check_none("FTM")
-    final_str += "***FTA: " + check_none("FTA")
-    final_str += "***FT%: " + str(stats_dict["FT_PCT"]) + "***\n"
-    embed.add_field(name="", value=final_str, inline=True)
+      games_started = "N/A" if stats_dict["GS"] is None else str(stats_dict["GS"])
 
+    return {
+      "GP": str(gp), "GS": games_started, "MIN": average("MIN", "mins"),
+      "PTS": average("PTS"), "TRB": average("REB", "rebounds"), "AST": average("AST"),
+      "STL": average("STL", "oreb_dreb_stl_blk"), "TOV": average("TOV", "tov"), "PF": average("PF"),
+      "BLK": average("BLK", "oreb_dreb_stl_blk"), "OREB": average("OREB", "oreb_dreb_stl_blk"),
+      "DREB": average("DREB", "oreb_dreb_stl_blk"),
+      "FGM": average("FGM"), "FGA": average("FGA"), "FG%": str(stats_dict["FG_PCT"]),
+      "3PM": average("FG3M", "3p_3pa_3pct"), "3PA": average("FG3A", "3p_3pa_3pct"),
+      "3P%": "N/A" if stats_dict["FG3_PCT"] is None else str(stats_dict["FG3_PCT"]),
+      "FTM": average("FTM"), "FTA": average("FTA"), "FT%": str(stats_dict["FT_PCT"]),
+    }
+
+  def create_stats_embed(self, gs, gp, games_played, stats_dict, embed):
+    texts = self.stats_texts(gs, gp, games_played, stats_dict)
+    for labels in (("GP", "GS", "MIN"), ("PTS", "TRB", "AST"), ("STL", "TOV", "PF"),
+                   ("BLK", "OREB", "DREB"), ("FGM", "FGA", "FG%"), ("3PM", "3PA", "3P%"),
+                   ("FTM", "FTA", "FT%")):
+      embed.add_field(name="", value="".join("***" + label + ": " + texts[label] + "***\n" for label in labels),
+                      inline=True)
     return embed
+
+  def card_data(self, player, gs, games_played, stats_dict, subtitle, season=None, playoffs=False, teams=()):
+    """What the stats card needs, from the same numbers as the embed. season is None for
+    career cards, which get no green/red (a career spans eras)."""
+    texts = self.stats_texts(gs, stats_dict["GP"], games_played, stats_dict)
+    texts["REB"] = texts["TRB"]
+    percentages = {label: None if stats_dict[key] is None else 100 * stats_dict[key]
+                   for label, key in CARD_PERCENTAGES.items()}
+    if None in (stats_dict["PTS"], stats_dict["FGA"], stats_dict["FTA"]):
+      percentages["TS%"] = None
+    else:
+      percentages["TS%"] = league_averages.true_shooting(stats_dict["PTS"], stats_dict["FGA"], stats_dict["FTA"])
+    for label, value in percentages.items():
+      texts[label] = "N/A" if value is None else f"{value:.1f}"
+    return {"name": player["full_name"], "player_id": player["id"], "subtitle": subtitle,
+            "season": season, "playoffs": playoffs, "teams": list(teams), "texts": texts,
+            "percentages": percentages,
+            "totals": {key: stats_dict[key] for key in ("FGA", "FG3A", "FTA")}}
+
+  def draw_card(self, card):
+    """The card as PNG bytes. Blocking (downloads): run it in a worker thread."""
+    averages = None
+    if card["season"] is not None:
+      averages = league_averages.league_averages(card["season"], card["playoffs"], STATS_TIMEOUT, STATS_PROXY)
+    rows = [[(label, card["texts"][label],
+              league_averages.tone(label, card["percentages"].get(label), averages, card["totals"]))
+             for label in row] for row in CARD_ROWS]
+    logos = [stat_card.fetch_logo(self.logos[team]) if team in self.logos else None for team in card["teams"]]
+    return stat_card.render_card(card["name"], card["subtitle"], rows, card["teams"], logos,
+                                 stat_card.fetch_headshot(card["player_id"]))
+
+  async def send_stats(self, ctx, result):
+    """Sends a stats lookup's result: a message, an embed ($seasons), or (embed, card data).
+    The card goes out if CP3 can attach files in this channel; otherwise, or if the card
+    fails, the text embed does."""
+    if isinstance(result, str):
+      await ctx.send(result)
+      return
+    if isinstance(result, discord.Embed):
+      await ctx.send(embed=result)
+      return
+    embed, card = result
+    if ctx.channel.permissions_for(ctx.me).attach_files:
+      try:
+        async with typing_indicator(ctx):
+          png = await asyncio.to_thread(self.draw_card, card)
+        await ctx.send(file=discord.File(io.BytesIO(png), filename="stats.png"))
+        return
+      except Exception:
+        log.exception("Stats card for %s failed; sending the text embed instead", card["name"])
+    await ctx.send(embed=embed)
 
   def less_than_1981(self, first_season, player_seasons):
     games_played = {}
@@ -255,7 +266,7 @@ class NBA(commands.Cog):
 
     return games_played, gs
   
-  def calculate_career_stats(self, player, type):
+  def calculate_career_stats(self, player, type, with_card=False):
     player_name = player["full_name"]
     player_id = player["id"]
     player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id, timeout=STATS_TIMEOUT, proxy=STATS_PROXY).get_dict()["resultSets"]
@@ -371,10 +382,20 @@ class NBA(commands.Cog):
     
       embed = discord.Embed(title="**" + self.name_ends_with_s(player_name) + " " + embed_header + "**", description="", color=embed_color)
       embed = self.create_stats_embed(gs, stats_dict["GP"], games_played, stats_dict, embed)
+      if with_card:
+        if type in ("regular", "post"):     # career: no season, so no team logos or green/red
+          card = self.card_data(player, gs, games_played, stats_dict,
+                                "Career Playoffs" if type == "post" else "Career Regular Season")
+        else:                                # this season
+          playoffs = type == "seasonPost"
+          teams = [row[4] for row in player_seasons if row[1] == year and row[4] != "TOT"]
+          card = self.card_data(player, gs, games_played, stats_dict,
+                                year + (" Playoffs" if playoffs else " Regular Season"), year, playoffs, teams)
+        return embed, card
     
     return embed
 
-  def get_specific_stats(self, player, type, season):
+  def get_specific_stats(self, player, type, season, with_card=False):
     player_name = player["full_name"]
     player_id = player["id"]
     player_stats = playerprofilev2.PlayerProfileV2(player_id=player_id, timeout=STATS_TIMEOUT, proxy=STATS_PROXY).get_dict()["resultSets"]
@@ -419,6 +440,11 @@ class NBA(commands.Cog):
 
       embed = discord.Embed(title="**" + self.name_ends_with_s(player_name) + " " + embed_header, description="", color=embed_color)
       embed = self.create_stats_embed(gs, stats_dict["GP"], games_played, stats_dict, embed)
+      if with_card:
+        playoffs = type == "post"
+        teams = [row[4] for row in matches if row[4] != "TOT"]
+        subtitle = season + (" Playoffs" if playoffs else " Regular Season")
+        return embed, self.card_data(player, gs, games_played, stats_dict, subtitle, season, playoffs, teams)
       return embed
 
     return "**" + player_name + " did not play in the " + season + " " + err + "**"
@@ -668,13 +694,9 @@ class NBA(commands.Cog):
       player = self.get_player(input_name)
 
       if player != []:
-          embed = await self.run_stats(ctx, self.calculate_career_stats, player, mode)
-          if embed is None:
-            return
-          if isinstance(embed, str):
-            await ctx.send(embed)
-          else:
-            await ctx.send(embed=embed)
+          result = await self.run_stats(ctx, self.calculate_career_stats, player, mode, True)
+          if result is not None:
+            await self.send_stats(ctx, result)
       else:
         await ctx.send("**Player not found.**")
     else:
@@ -757,13 +779,9 @@ class NBA(commands.Cog):
       player = self.get_player(player)
 
       if player != []:
-        embed = await self.run_stats(ctx, self.get_specific_stats, player, mode, season)
-        if embed is None:
-          return
-        if isinstance(embed, str):
-          await ctx.send(embed)
-        else:
-          await ctx.send(embed=embed)
+        result = await self.run_stats(ctx, self.get_specific_stats, player, mode, season, True)
+        if result is not None:
+          await self.send_stats(ctx, result)
       else:
         await ctx.send("**Player not found.**")
       

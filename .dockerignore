@@ -5,6 +5,7 @@
 .env.*
 cookies.txt
 data/
+fonts/
 
 # Not needed to run the bot
 .git/
