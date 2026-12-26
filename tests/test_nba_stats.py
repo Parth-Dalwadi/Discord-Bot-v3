@@ -339,6 +339,48 @@ def test_two_empty_replies_say_unavailable(nba, run_command, monkeypatch):
     assert len(calls) == 2                                     # tried once more, not forever
 
 
+def failing_requests(monkeypatch, how_many, error):
+    """The request to stats.nba.com fails with error how_many times, then gets the saved data.
+    Returns the list of calls made."""
+    from conftest import SavedPlayerProfile
+    calls = []
+    def profile(player_id, **kwargs):
+        calls.append(player_id)
+        if len(calls) <= how_many:
+            raise error
+        return SavedPlayerProfile(player_id, **kwargs)
+    monkeypatch.setattr(nba_module.playerprofilev2, "PlayerProfileV2", profile)
+    monkeypatch.setattr(nba_module, "STATS_RETRY_PAUSE", 0)
+    return calls
+
+
+# What requests raises when stats.nba.com has closed an idle connection.
+DROPPED = requests.exceptions.ConnectionError(
+    "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))")
+
+
+def test_a_dropped_connection_is_retried(nba, run_command, monkeypatch):
+    calls = failing_requests(monkeypatch, 1, DROPPED)
+    sent = run_command(nba.stats_helper, ("tim", "duncan"), "regular")
+    assert len(calls) == 2
+    assert len(sent) == 1 and not isinstance(sent[0], str)    # the stats, on the second try
+
+
+def test_two_dropped_connections_say_unavailable(nba, run_command, monkeypatch):
+    calls = failing_requests(monkeypatch, 2, DROPPED)
+    assert run_command(nba.sstats_helper, ("tim", "duncan", "2002"), "regular") == [nba_module.STATS_UNAVAILABLE]
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("timeout", [requests.exceptions.ReadTimeout("read timed out"),
+                                     requests.exceptions.ConnectTimeout("connect timed out")])
+def test_a_timeout_is_not_retried(nba, run_command, monkeypatch, timeout):
+    # ConnectTimeout is also a ConnectionError in requests, but retrying would wait 8 s more.
+    calls = failing_requests(monkeypatch, 1, timeout)
+    assert run_command(nba.stats_helper, ("tim", "duncan"), "regular") == [nba_module.STATS_UNAVAILABLE]
+    assert len(calls) == 1
+
+
 # ---------- "CP3 is typing..." while waiting on stats.nba.com ----------
 
 import asyncio

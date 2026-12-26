@@ -30,7 +30,17 @@ STATS_TIMEOUT = 8
 # "" means connect directly (also stops nba_api picking up its own NBA_API_PROXY setting).
 STATS_PROXY = os.environ.get("NBA_STATS_PROXY", "")
 STATS_UNAVAILABLE = "**NBA stats are unavailable right now. Try again later.**"
-STATS_RETRY_PAUSE = 1   # seconds before asking again after stats.nba.com sends an empty reply
+STATS_RETRY_PAUSE = 1   # seconds before asking again after an empty reply or a dropped connection
+
+
+def worth_retrying(error):
+  """An empty reply, or a dropped connection: stats.nba.com closes connections that sit idle
+  (somewhere between 5 and 10 minutes), and nba_api reuses them, so the next request fails at
+  once and a retry gets a new connection. Not timeouts: retrying those would make the user wait
+  another STATS_TIMEOUT seconds, and from a server they usually mean stats.nba.com is blocking it."""
+  if isinstance(error, requests.exceptions.Timeout):
+    return False
+  return isinstance(error, (json.JSONDecodeError, requests.exceptions.ConnectionError))
 # Animated pulsing red dot shown next to games in progress ($games and live scores).
 # An application emoji, so it works in every server CP3 is in.
 LIVE_EMOJI = "<a:livegiftemp:1585457566249648230>"
@@ -471,11 +481,13 @@ class NBA(commands.Cog):
       async with typing_indicator(ctx):  # "CP3 is typing..." while we wait on stats.nba.com
         try:
           return await asyncio.to_thread(func, *args)
-        except json.JSONDecodeError:     # stats.nba.com now and then sends an empty reply
-          log.info("Empty reply from stats.nba.com in %s; trying once more", func.__name__)
+        except (json.JSONDecodeError, requests.exceptions.ConnectionError) as error:
+          if not worth_retrying(error):
+            raise
+          log.info("%s from stats.nba.com in %s; trying once more", type(error).__name__, func.__name__)
           await asyncio.sleep(STATS_RETRY_PAUSE)
           return await asyncio.to_thread(func, *args)
-    except (requests.exceptions.RequestException, json.JSONDecodeError) as error:  # timed out, refused, empty twice
+    except (requests.exceptions.RequestException, json.JSONDecodeError) as error:  # timed out, refused, failed twice
       log.warning("stats.nba.com request failed in %s: %s", func.__name__, error)
       await ctx.send(STATS_UNAVAILABLE)
       return None
