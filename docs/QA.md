@@ -55,11 +55,11 @@ Run every line; each takes seconds. Check on **desktop and phone** for anything 
 
 **NBA stats**
 - [ ] `$stats lebron` — card, this season, green/red
-- [ ] `$ss luka 2024` — traded season, 2 logos
+- [ ] `$ss doncic 2024` — traded season, 2 logos
 - [ ] `$cs ish smith` — career, logo strip
 - [ ] `$cs wilt` — old team codes in the strip, all the same size
 - [ ] `$csp lebron` — career playoffs
-- [ ] `$seasons duncan` — embed list
+- [ ] `$seasons tim duncan` — embed list
 - [ ] `$stats notarealplayer` — "Player not found."
 - [ ] `$stats lebron` in the no-attach channel — text embed instead of a card
 
@@ -127,10 +127,11 @@ Inputs that have broken or confused things before, worth trying when nearby code
 | stats.nba.com empty reply | (random) | retried once, else "unavailable" |
 | 2-digit year | `$ssp jokic 23` | today: "did not play in 23-24" (confusing) |
 | Game just ended | `$stats <player>` right after a final | not counted yet: stats.nba.com adds a game 10-35 min after the final |
-| Traded mid-season | `$ss luka 2024` | both logos; numbers are the season total |
+| Traded mid-season | `$ss doncic 2024` | both logos; numbers are the season total |
 | Many teams | `$cs ish smith` | logos in a strip under the header |
 | Old teams, no logos | `$cs wilt` | codes as text, all one size, not touching |
-| Old team, no logo | `$cs payton` | `SEA` as text; Sonics green |
+| Old team, no logo | `$cs gary payton` | `SEA` as text; Sonics green |
+| A first name that is someone's last name | `$cs duncan` | Duncan Robinson, not Tim Duncan: a single first-name match wins before last names are checked. Use `$cs tim duncan` |
 | Before 1979-80 | `$cs wilt` | 3P% N/A, no 3P% color |
 | Before 1951 | a 1940s player | no league averages: no colors |
 | No headshot | `$ss massenburg 1991` | card without a photo |

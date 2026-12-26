@@ -23,26 +23,35 @@ from src import stat_card          # noqa: E402
 
 MAC_OPTIMA = "/System/Library/Fonts/Optima.ttc"
 ROOKIE = "AJ Dybantsa"   # update each season to a current rookie
-# (what the user types, what it checks, lookup, player, mode, season)
+# (what the user types, what it checks, lookup, mode, season). The player comes from the
+# typed command, searched the way the bot searches, so a command that fails in Discord fails here.
 CASES = [
-  ("$stats lebron", "this season, green/red", "career", "lebron james", "seasonRegular", None),
-  (f"$stats {ROOKIE.split()[-1].lower()}", "rookie", "career", ROOKIE, "seasonRegular", None),
-  ("$ss luka 2024", "traded season: 2 logos", "season", "luka doncic", "regular", "2024-25"),
-  ("$ss massenburg 1991", "4 teams, old codes, no photo", "season", "tony massenburg", "regular", "1991-92"),
-  ("$ssp jordan 1990", "old playoffs, colored from the table", "season", "michael jordan", "post", "1990-91"),
-  ("$cs duncan", "career, 1 team", "career", "tim duncan", "regular", None),
-  ("$cs kawhi", "career, 3 logos in the header", "career", "kawhi leonard", "regular", None),
-  ("$cs ish smith", "career, 13 teams: strip", "career", "ish smith", "regular", None),
-  ("$cs payton", "old team: SEA text, Sonics green", "career", "gary payton", "regular", None),
-  ("$cs wilt", "before 3-pointers: 3P% N/A", "career", "wilt chamberlain", "regular", None),
-  ("$csp lebron", "career playoffs", "career", "lebron james", "post", None),
-  ("$csp anthony bennett", "message: no playoffs", "career", "anthony bennett", "post", None),
+  ("$stats lebron", "this season, green/red", "career", "seasonRegular", None),
+  (f"$stats {ROOKIE.split()[-1].lower()}", "rookie", "career", "seasonRegular", None),
+  ("$ss doncic 2024", "traded season: 2 logos", "season", "regular", "2024-25"),
+  ("$ss massenburg 1991", "4 teams, old codes, no photo", "season", "regular", "1991-92"),
+  ("$ssp michael jordan 1990", "old playoffs, colored from the table", "season", "post", "1990-91"),
+  ("$cs tim duncan", "career, 1 team", "career", "regular", None),
+  ("$cs kawhi", "career, 3 logos in the header", "career", "regular", None),
+  ("$cs ish smith", "career, 13 teams: strip", "career", "regular", None),
+  ("$cs gary payton", "old team: SEA text, Sonics green", "career", "regular", None),
+  ("$cs wilt", "before 3-pointers: 3P% N/A", "career", "regular", None),
+  ("$csp lebron", "career playoffs", "career", "post", None),
+  ("$csp anthony bennett", "message: no playoffs", "career", "post", None),
 ]
 TILE_WIDTH, GAP, CAPTION = stat_card.WIDTH, 20, 34
 
 
-def lookup(nba, kind, name, mode, season):
+def typed_name(typed, kind):
+  """The player's name in a command, as the bot reads it: the words after the command,
+  minus the year for a season command ("$ss doncic 2024" -> "doncic")."""
+  words = typed.split()[1:]
+  return " ".join(words[:-1] if kind == "season" else words)
+
+
+def lookup(nba, typed, kind, mode, season):
   """The bot's own lookup (what the command runs), retrying stats.nba.com's empty replies."""
+  name = typed_name(typed, kind)
   player = nba.get_player(name)
   if player == []:
     return "Player not found: " + name
@@ -72,8 +81,8 @@ def main():
 
   nba = nba_module.NBA(client=None)
   tiles = []
-  for typed, checks, kind, name, mode, season in CASES:
-    result = lookup(nba, kind, name, mode, season)
+  for typed, checks, kind, mode, season in CASES:
+    result = lookup(nba, typed, kind, mode, season)
     try:
       tile = message_tile(result) if isinstance(result, str) else Image.open(io.BytesIO(nba.draw_card(result[1])))
     except Exception as error:   # a drawing bug: show it instead of stopping the gallery
