@@ -38,6 +38,8 @@ PHOTO_SIZE = (175, HEADER_HEIGHT)
 STRIP_HEIGHT = 52       # career cards: the row of logos under the header, when they don't fit in it
 STRIP_LOGO_SIZE = 36
 STRIP_GAP = 6
+STRIP_TEXT_SIZE = 18    # one size for every team code in the strip
+STRIP_TEXT_GAP = 14     # space next to a team code (logos keep STRIP_GAP)
 ROW_HEIGHT = 78
 COLUMN_WIDTH = 95
 
@@ -171,21 +173,36 @@ def draw_teams(card, draw, x, max_x, teams, logos):
               fill=VALUE_COLOR, anchor="lm")
 
 
+def strip_layout(draw, teams, logos, size):
+  """Each item's width and the gaps between them, with one font for all team codes,
+  shrunk together until the whole strip fits between the margins."""
+  text_size = STRIP_TEXT_SIZE
+  while True:
+    code_font = font(text_size, "Bold")
+    widths = [size if logo is not None else draw.textlength(team, font=code_font)
+              for team, logo in zip(teams, logos)]
+    gaps = [STRIP_GAP if logos[i] is not None and logos[i + 1] is not None else STRIP_TEXT_GAP
+            for i in range(len(teams) - 1)]
+    if sum(widths) + sum(gaps) <= WIDTH - 2 * MARGIN or text_size <= 11:
+      return code_font, widths, gaps
+    text_size -= 1
+
+
 def draw_strip(card, draw, top, teams, logos):
   """Draws a career's teams in a centered row from top down (STRIP_HEIGHT tall). A team with
-  no logo (an old team) shows its code in its place."""
+  no logo (an old team) shows its code in its place, all codes at the same size."""
   size = min(STRIP_LOGO_SIZE, (WIDTH - 2 * MARGIN - STRIP_GAP * (len(teams) - 1)) // len(teams))
-  x = (WIDTH - len(teams) * size - STRIP_GAP * (len(teams) - 1)) // 2
+  code_font, widths, gaps = strip_layout(draw, teams, logos, size)
+  x = (WIDTH - sum(widths) - sum(gaps)) / 2
   middle = top + STRIP_HEIGHT // 2
-  for team, logo in zip(teams, logos):
+  for i, (team, logo) in enumerate(zip(teams, logos)):
     if logo is None:
-      draw.text((x + size / 2, middle), team, font=fit_font(draw, team, size + 4, 18, "Bold", 11),
-                fill=VALUE_COLOR, anchor="mm")
+      draw.text((x + widths[i] / 2, middle), team, font=code_font, fill=VALUE_COLOR, anchor="mm")
     else:
       logo = logo.copy()
       logo.thumbnail((size, size))
-      card.alpha_composite(logo, (x + (size - logo.width) // 2, middle - logo.height // 2))
-    x += size + STRIP_GAP
+      card.alpha_composite(logo, (int(x + (size - logo.width) / 2), middle - logo.height // 2))
+    x += widths[i] + (gaps[i] if i < len(gaps) else 0)
 
 
 def render_card(name, subtitle, rows, teams=(), logos=(), photo=None, color_team=None, strip_if_crowded=False):

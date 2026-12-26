@@ -141,13 +141,14 @@ def test_old_teams_have_colors():
 class Recorder:
   """Stands in for the card and its draw object, recording what draw_teams draws."""
   def __init__(self):
-    self.logos, self.texts = [], []
+    self.logos, self.texts, self.text_items = [], [], []
 
   def alpha_composite(self, logo, xy):
     self.logos.append((logo.size, xy))
 
   def text(self, xy, text, font, fill, anchor=None):
     self.texts.append(text)
+    self.text_items.append((xy, text, font))
 
   def textlength(self, text, font):
     return stat_card.ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(text, font=font)
@@ -238,3 +239,40 @@ def test_strip_shows_a_code_for_a_team_without_a_logo():
   drawn = Recorder()
   stat_card.draw_strip(drawn, drawn, 117, ["SEA", "OKC", "GSW", "BKN", "PHX", "HOU"], [None] + [image()] * 5)
   assert drawn.texts == ["SEA"] and len(drawn.logos) == 5
+
+
+WILT = ["PHW", "SFW", "PHL", "LAL"]
+
+
+def strip_spans(drawn):
+  """Every strip item's (left, right) x, logos and codes together, left to right."""
+  spans = [(xy[0], xy[0] + size[0]) for size, xy in drawn.logos]
+  for xy, text, font in drawn.text_items:
+    half = drawn.textlength(text, font) / 2
+    spans.append((xy[0] - half, xy[0] + half))
+  return sorted(spans)
+
+
+def test_strip_codes_share_one_size():
+  drawn = Recorder()
+  stat_card.draw_strip(drawn, drawn, 117, WILT, [None, None, None, image()])
+  assert drawn.texts == ["PHW", "SFW", "PHL"]
+  assert len({font.size for _, _, font in drawn.text_items}) == 1
+
+
+def test_strip_items_never_overlap():
+  drawn = Recorder()
+  stat_card.draw_strip(drawn, drawn, 117, WILT, [None, None, None, image()])
+  spans = strip_spans(drawn)
+  assert len(spans) == 4
+  for (_, right), (left, _) in zip(spans, spans[1:]):
+    assert left - right >= stat_card.STRIP_GAP
+
+
+def test_a_strip_of_many_codes_fits_the_margins():
+  old = ["PHW", "SFW", "PHL", "SYR", "CIN", "ROC", "KCK", "SDR", "BUF", "NOJ", "SEA", "VAN", "NJN"]
+  drawn = Recorder()
+  stat_card.draw_strip(drawn, drawn, 117, old, [None] * 13)
+  spans = strip_spans(drawn)
+  assert spans[0][0] >= stat_card.MARGIN and spans[-1][1] <= stat_card.WIDTH - stat_card.MARGIN
+  assert len({font.size for _, _, font in drawn.text_items}) == 1
